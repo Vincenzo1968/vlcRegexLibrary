@@ -39,3 +39,4 @@ examples/ittore/ittore
 tests/test_libvlcregex
 tests/.log
 tests/.trs
+*~
