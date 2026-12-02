@@ -16,7 +16,7 @@ if [ ! -x "$RETOIT" ] || [ ! -x "$ITTORE" ]; then
   echo "Error: installed binaries not found ($RETOIT / $ITTORE). Run 'sudo make install' first." >&2
   exit 1
 fi
-if [ ! -f "$LIBDIR/libvlcregex.so" ] || [ ! -f "$LIBDIR/libvlcregex.a" ] || [ ! -f "$INCDIR/regex_parser.h" ]; then
+if [ ! -f "$LIBDIR/libvlcregex.so" ] || [ ! -f "$LIBDIR/libvlcregex.a" ] || [ ! -f "$INCDIR/vlc_regex_parser.h" ]; then
   echo "Error: installed library files not found in $LIBDIR / $INCDIR." >&2
   exit 1
 fi
@@ -128,24 +128,24 @@ echo "=== 0. INSTALLED C LIBRARY CHECK (/usr/local/lib & /usr/local/include) ===
 cat <<'CEOF' > "$tmpdir/api_check.c"
 #include <assert.h>
 #include <string.h>
-#include <regex_parser.h>
+#include <vlc_regex_parser.h>
 
 int main(void)
 {
     RegexAstResult res;
     RegexError err;
 
-    assert(regex_parse("a\0b", 3, &res, &err) == 1);
+    assert(vlcregex_parse("a\0b", 3, &res, &err) == 1);
     assert(res.root != NULL);
-    regex_ast_free(&res);
+    vlcregex_ast_free(&res);
 
-    assert(regex_parse("(?J)(?<m>a)(?<m>b)\\k<m>", 23, &res, &err) == 1);
+    assert(vlcregex_parse("(?J)(?<m>a)(?<m>b)\\k<m>", 23, &res, &err) == 1);
     assert(res.groupCount == 2);
     assert(res.namedGroupCount == 1);
     assert(strcmp(res.namedGroups[0].name, "m") == 0);
-    regex_ast_free(&res);
+    vlcregex_ast_free(&res);
 
-    assert(regex_parse("(?(2)x)(a)", 10, &res, &err) == 0);
+    assert(vlcregex_parse("(?(2)x)(a)", 10, &res, &err) == 0);
     assert(err.hasError == 1 && err.message[0] != '\0');
     return 0;
 }

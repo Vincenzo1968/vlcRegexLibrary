@@ -19,8 +19,8 @@
    along with vlcRegexLibrary.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#ifndef REGEX_PARSER_H
-#define REGEX_PARSER_H
+#ifndef VLC_REGEX_PARSER_H
+#define VLC_REGEX_PARSER_H
 
 #include <stddef.h>
 #include "ast.h"
@@ -41,8 +41,8 @@ typedef struct _RegexAstResult
 	int namedGroupCount;
 } RegexAstResult;
 
-int regex_parse(const char *pattern, size_t len,
+int vlcregex_parse(const char *pattern, size_t len,
                 RegexAstResult *outResult, RegexError *outError);
-void regex_ast_free(RegexAstResult *result);
+void vlcregex_ast_free(RegexAstResult *result);
 
-#endif // REGEX_PARSER_H 
+#endif // VLC_REGEX_PARSER_H 

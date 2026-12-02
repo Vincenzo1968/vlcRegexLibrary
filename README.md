@@ -8,8 +8,8 @@ Built with **Flex**, **Bison**, and **GNU Autotools / Libtool**, it compiles int
 
 * **Rich PCRE-like Syntax Support**: Capturing, non-capturing, atomic, named, and branch-reset groups (`(?|...)`), inline flags (`(?i)`, `(?J)`, etc.), lookarounds, backreferences, subroutines/recursion, and conditional expressions.
 * **Full UTF-8 & Unicode Support**: Native UTF-8 decoding, Unicode general categories, scripts, blocks (`\p{...}`, `\P{...}`), and normalized codepoint representation (`\x{...}`, `\o{...}`, `\N{U+...}`).
-* **Binary-Safe Parsing**: Handles patterns with embedded NUL bytes (`\0`) via explicit length-based input (`regex_parse(pattern, len, ...)`).
-* **Arena-Based Memory Management**: Fast allocation and single-call cleanup (`regex_ast_free`), verified with Valgrind for zero memory leaks.
+* **Binary-Safe Parsing**: Handles patterns with embedded NUL bytes (`\0`) via explicit length-based input (`vlcregex_parse(pattern, len, ...)`).
+* **Arena-Based Memory Management**: Fast allocation and single-call cleanup (`vlcregex_ast_free`), verified with Valgrind for zero memory leaks.
 * **Structured Error Reporting**: Thread-safe, reentrant scanner and parser returning exact line/column spans and descriptive error messages without writing to `stderr`.
 
 ## Directory Structure
@@ -35,7 +35,7 @@ sudo ldconfig
 
 This installs:
 * Shared and static libraries (`libvlcregex.so`, `libvlcregex.a`) into `/usr/local/lib`
-* Public headers (`regex_parser.h`, `ast.h`, `unicode_tables.h`) into `/usr/local/include`
+* Public headers (`vlc_regex_parser.h`, `ast.h`, `unicode_tables.h`) into `/usr/local/include`
 * Example binaries (`retoit`, `ittore`) into `/usr/local/bin`
 
 ## Quick Start (C API)
@@ -43,7 +43,7 @@ This installs:
 ```c
 #include <stdio.h>
 #include <string.h>
-#include <regex_parser.h>
+#include <vlc_regex_parser.h>
 
 int main(void)
 {
@@ -51,7 +51,7 @@ int main(void)
     RegexAstResult res;
     RegexError err;
 
-    if (!regex_parse(pattern, strlen(pattern), &res, &err)) {
+    if (!vlcregex_parse(pattern, strlen(pattern), &res, &err)) {
         fprintf(stderr, "Parse error at col %d:%d: %s\n",
                 err.firstColumn, err.lastColumn, err.message);
         return 1;
@@ -60,7 +60,7 @@ int main(void)
     printf("Parsed successfully! Total groups: %d, Named groups: %d\n",
            res.groupCount, res.namedGroupCount);
 
-    regex_ast_free(&res);
+    vlcregex_ast_free(&res);
     return 0;
 }
 ```

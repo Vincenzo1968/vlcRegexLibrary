@@ -23,7 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <limits.h>
-#include "regex_parser.h"
+#include "vlc_regex_parser.h"
 #include "parser.h"
 #include "lexer.h"
 
@@ -199,7 +199,7 @@ static void free_lex_param_temps(MyLexParam *pParam)
 	pParam->xStack = NULL;
 }
 
-int regex_parse(const char *pattern, size_t len,
+int vlcregex_parse(const char *pattern, size_t len,
                 RegexAstResult *outResult, RegexError *outError)
 {
 	yyscan_t scanner = NULL;
@@ -309,7 +309,7 @@ cleanup:
 	return ok;
 }
 
-void regex_ast_free(RegexAstResult *result)
+void vlcregex_ast_free(RegexAstResult *result)
 {
 	if ( !result )
 		return;

@@ -23,7 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "regex_parser.h"
+#include "vlc_regex_parser.h"
 
 void printUnicodeProperties(int prop, int pos)
 {
@@ -918,7 +918,7 @@ int main ( int argc, char * argv[] )
 		return EXIT_SUCCESS;
 	}
 
-	if ( !regex_parse(argv[1], strlen(argv[1]), &res, &err) )
+	if ( !vlcregex_parse(argv[1], strlen(argv[1]), &res, &err) )
 	{
 		print_cli_error(argv[1], &err);
 		return EXIT_FAILURE;
@@ -940,6 +940,6 @@ int main ( int argc, char * argv[] )
 	translate(res.root, &tParams);
 	fprintf(stdout, "\n");
 
-	regex_ast_free(&res);
+	vlcregex_ast_free(&res);
 	return EXIT_SUCCESS;
 }

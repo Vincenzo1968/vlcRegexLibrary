@@ -4,7 +4,7 @@ AC_INIT([vlcRegexLibrary], 1.0.0, [vincenzolocicero68@gmail.com])
 AC_CONFIG_AUX_DIR([build-aux])
 AC_CONFIG_MACRO_DIR([m4])
 AM_INIT_AUTOMAKE([foreign -Wall -Werror subdir-objects])
-AC_CONFIG_SRCDIR([src/regex_parser.c])
+AC_CONFIG_SRCDIR([src/vlc_regex_parser.c])
 AC_CONFIG_HEADERS([config.h])
 AM_MAINTAINER_MODE
 

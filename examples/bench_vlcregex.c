@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include <regex_parser.h>
+#include <vlc_regex_parser.h>
 
 #ifdef HAVE_PCRE2
 #include <pcre2.h>
@@ -41,8 +41,8 @@ int main(int argc, char *argv[])
     for (size_t i = 0; i < num_patterns; i++) {
         RegexAstResult res;
         RegexError err;
-        if (regex_parse(patterns[i], lengths[i], &res, &err))
-            regex_ast_free(&res);
+        if (vlcregex_parse(patterns[i], lengths[i], &res, &err))
+            vlcregex_ast_free(&res);
     }
 
     /* 1. Benchmark libvlcregex */
@@ -52,9 +52,9 @@ int main(int argc, char *argv[])
         for (size_t i = 0; i < num_patterns; i++) {
             RegexAstResult res;
             RegexError err;
-            if (regex_parse(patterns[i], lengths[i], &res, &err)) {
+            if (vlcregex_parse(patterns[i], lengths[i], &res, &err)) {
                 parsed_ok++;
-                regex_ast_free(&res);
+                vlcregex_ast_free(&res);
             }
         }
     }
