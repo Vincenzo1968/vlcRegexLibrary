@@ -15,8 +15,7 @@ libvlcregex_la_SOURCES = \
 
 libvlcregex_la_LDFLAGS = -version-info 1:0:0
 
-include_HEADERS = regex_parser.h ast.h unicode_tables.h
-noinst_HEADERS = arena.h fwdrefs.h symtab.h
+include_HEADERS = regex_parser.h ast.h unicode_tables.h fwdrefs.h symtab.h arena.h
 
 BUILT_SOURCES = parser.c parser.h lexer.c lexer.h
 CLEANFILES = parser.c parser.h parser.output lexer.c lexer.h
