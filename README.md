@@ -7,10 +7,23 @@ Built with **Flex**, **Bison**, and **GNU Autotools / Libtool**, it compiles int
 ## Key Features
 
 * **Rich PCRE-like Syntax Support**: Capturing, non-capturing, atomic, named, and branch-reset groups (`(?|...)`), inline flags (`(?i)`, `(?J)`, etc.), lookarounds, backreferences, subroutines/recursion, and conditional expressions.
-* **Full UTF-8 & Unicode Support**: Native UTF-8 decoding, Unicode general categories, scripts, blocks (`\p{...}`, `\P{...}`), and normalized codepoint representation (`\x{...}`, `\o{...}`, `\N{U+...}`).
+* **Full UTF-8 & Unicode Support**: Native UTF-8 decoding, Unicode general categories, special PCRE2 properties (`\p{Any}`, `\p{Xan}`, `\p{Xps}`, `\p{Xsp}`, `\p{Xuc}`, `\p{Xwd}`, `\p{Lc}`), scripts, blocks (`\p{...}`, `\P{...}`, `\p{^...}`), and normalized codepoint representation (`\x{...}`, `\o{...}`, `\N{U+...}`).
 * **Binary-Safe Parsing**: Handles patterns with embedded NUL bytes (`\0`) via explicit length-based input (`vlcregex_parse(pattern, len, ...)`).
 * **Arena-Based Memory Management**: Fast allocation and single-call cleanup (`vlcregex_ast_free`), verified with Valgrind for zero memory leaks.
 * **Structured Error Reporting**: Thread-safe, reentrant scanner and parser returning exact line/column spans and descriptive error messages without writing to `stderr`.
+
+## PCRE2 Compatibility & Extensions
+
+Syntax alignment and benchmark comparisons target **PCRE2 10.42**.
+
+* **Aligned PCRE2 Behavior**:
+  * Accepts empty patterns, unclosed `\Q...\E` literal quoting to end-of-pattern, literal `{` when not forming a valid quantifier, `\C` single code units (outside `[...]`), quantifiable lookarounds, `\K` outside lookarounds, and octal fallback (`\10`–`\777`) when preceding capture groups are fewer.
+  * Enforces the `65535` repetition bound limit on `{n,m}`, rejects `\K` inside lookaround assertions, and rejects quantifiers on position assertions (`\b`, `\B`, `^`, `$`, `\A`, `\Z`, `\z`).
+* **Library Extensions & Intentional Differences**:
+  * `\uHHHH` / `\UHHHH` (e.g. `\u0041`): 4-hex-digit Unicode escape extension (not part of standard PCRE2 syntax; use `\x{0041}` or `\N{U+0041}` for strict PCRE2 compatibility).
+  * `\<` and `\>`: GNU/ERE-style word-boundary start/end assertions outside `[...]`.
+  * Ambiguous decimal escapes such as `\108` or `\1012` without enough preceding groups are rejected with a diagnostic suggesting `\g{N}` or `\o{...}`.
+  * Variable-length lookbehinds (e.g. `(?<=a*)`) are accepted in the AST and left to the execution engine.
 
 ## Directory Structure
 
