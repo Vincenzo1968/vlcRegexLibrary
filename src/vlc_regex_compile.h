@@ -19,6 +19,7 @@ typedef enum {
     VLC_OP_CLASS,
     VLC_OP_CHAR_PLUS,
     VLC_OP_CLASS_PLUS,
+    VLC_OP_ANY_PLUS,
     VLC_OP_JUMP,
     VLC_OP_SPLIT,
     VLC_OP_SAVE,

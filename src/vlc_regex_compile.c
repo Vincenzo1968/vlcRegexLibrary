@@ -235,6 +235,12 @@ static int32_t emit_insn(vlc_bytecode_prog_t *p, vlc_op_t op, int32_t target, ui
 }
 
 static uint32_t add_char_class(vlc_bytecode_prog_t *p, const uint8_t bits[32], bool negated) {
+    for (size_t i = 0; i < p->classes_len; i++) {
+        if (p->classes[i].negated == negated &&
+            memcmp(p->classes[i].bits, bits, sizeof(p->classes[i].bits)) == 0) {
+            return (uint32_t)i;
+        }
+    }
     if (p->classes_len == p->classes_cap) {
         size_t new_cap = (p->classes_cap == 0) ? 16 : p->classes_cap * 2;
         vlc_char_class_t *new_cls = prog_alloc(p, new_cap * sizeof(vlc_char_class_t));
@@ -260,6 +266,9 @@ static bool try_emit_atom_plus(vlc_bytecode_prog_t *p, const nodeType *child, in
     uint8_t b = 0;
     if (get_node_byte(child, &b)) {
         return emit_insn(p, VLC_OP_CHAR_PLUS, -1, (uint32_t)min_r, 0, b) >= 0;
+    }
+    if (child->type == typeCon && child->type1 == AST_ANY) {
+        return emit_insn(p, VLC_OP_ANY_PLUS, -1, (uint32_t)min_r, 0, 0) >= 0;
     }
     if (child->type == typeCon) {
         if (child->type1 == AST_SPECIALCHAR) {
