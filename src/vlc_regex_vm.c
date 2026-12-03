@@ -125,6 +125,7 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
                 break;
             }
 
+            case VLC_OP_CHAR_STAR:
             case VLC_OP_CHAR_PLUS: {
                 size_t start_sp = sp;
                 size_t min_r = (size_t)in->slot;
@@ -169,6 +170,7 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
                 break;
             }
 
+            case VLC_OP_CLASS_STAR:
             case VLC_OP_CLASS_PLUS: {
                 if (in->class_id >= prog->classes_len) goto backtrack;
                 const vlc_char_class_t *cc = &prog->classes[in->class_id];
@@ -214,6 +216,7 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
                 break;
             }
 
+            case VLC_OP_ANY_STAR:
             case VLC_OP_ANY_PLUS: {
                 size_t start_sp = sp;
                 size_t min_r = (size_t)in->slot;
@@ -405,6 +408,18 @@ int vlc_vm_exec(const vlc_bytecode_prog_t *prog,
     if (prog->needs_ast_fallback) {
         return vlc_ast_match_fallback(prog->ast_root, subject, subject_len,
                                       start_offset, ovector, ovector_size);
+    }
+
+    /* Fast-path diretto per stringhe letterali pure (es. "ERROR") */
+    if (prog->is_pure_literal && prog->has_literal_prefix && prog->literal_prefix_len > 0) {
+        if (start_offset >= subject_len) return VLC_MATCH_NOMATCH;
+        const uint8_t *cand = find_next_candidate(prog, subject, subject_len, start_offset);
+        size_t s0 = (size_t)(cand - subject);
+        if (s0 + prog->literal_prefix_len > subject_len) return VLC_MATCH_NOMATCH;
+        if (ovector_size > 0) ovector[0] = (int)s0;
+        if (ovector_size > 1) ovector[1] = (int)(s0 + prog->literal_prefix_len);
+        for (size_t k = 2; k < ovector_size; k++) ovector[k] = -1;
+        return VLC_MATCH_OK;
     }
 
     /* Fast-path diretto per pattern a singolo atomo ripetuto: SAVE 0 -> CHAR_PLUS|CLASS_PLUS -> SAVE 1 -> MATCH */

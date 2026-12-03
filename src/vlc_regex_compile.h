@@ -20,6 +20,9 @@ typedef enum {
     VLC_OP_CHAR_PLUS,
     VLC_OP_CLASS_PLUS,
     VLC_OP_ANY_PLUS,
+    VLC_OP_CHAR_STAR,
+    VLC_OP_CLASS_STAR,
+    VLC_OP_ANY_STAR,
     VLC_OP_JUMP,
     VLC_OP_SPLIT,
     VLC_OP_SAVE,
@@ -56,6 +59,7 @@ typedef struct {
     uint8_t literal_prefix[VLC_MAX_LITERAL_PREFIX];
     size_t literal_prefix_len;
     bool has_literal_prefix;
+    bool is_pure_literal;
     uint8_t start_bitmap[32];
     bool has_start_bitmap;
     bool anchored_bol;
