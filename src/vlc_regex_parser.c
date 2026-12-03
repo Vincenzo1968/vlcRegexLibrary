@@ -121,7 +121,7 @@ static int lookup_first_group_id(const MyLexParam *pParam, const char *name)
 	return 0;
 }
 
-/* Passata iterativa senza ricorsione: risolve groupId sui riferimenti nominali. */
+// Iterative pass without recursion: resolves groupIds for nominal references.
 static int resolve_named_refs_iter(nodeType *root, const MyLexParam *pParam, int maxGroups)
 {
 	size_t cap = 64;
@@ -318,7 +318,7 @@ int vlcregex_parse(const char *pattern, size_t len,
 	outResult->groupCount = countGroups;
 	outResult->namedGroups = ngArr;
 	outResult->namedGroupCount = lexParam.namedCount;
-	lexParam.arena.head = NULL; /* ownership trasferita a outResult */
+	lexParam.arena.head = NULL; // ownership transferred to outResult
 	ok = 1;
 
 cleanup:

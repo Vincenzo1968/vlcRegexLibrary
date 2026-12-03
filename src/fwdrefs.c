@@ -99,8 +99,7 @@ int frCheck(const ForwardRefs *pRefs, int countGroups, HashTable **pNamedGroups,
 
 	if ( pRefs->maxGroup > countGroups )
 	{
-		snprintf(szError, size, "backreference: invalid reference to group %d. There are only %d groups.\n",
-				 pRefs->maxGroup, countGroups);
+		snprintf(szError, size, "backreference: invalid reference to group %d. There are only %d groups.\n", pRefs->maxGroup, countGroups);
 		*pLocation = pRefs->maxLocation;
 		return 0;
 	}

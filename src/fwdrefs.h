@@ -38,7 +38,7 @@ typedef struct tagRefLocation
 typedef struct tagPendingName
 {
 	char *name;
-	int fallbackGroup;			/* > 0 per (?(Rn)...): valido se esiste nome o group <= countGroups */
+	int fallbackGroup;			// > 0 for (?(Rn)...): valid if a name exists or group <= countGroups
 	RefLocation location;
 	struct tagPendingName *next;
 } PendingName;

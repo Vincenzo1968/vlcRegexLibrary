@@ -47,4 +47,4 @@ int htInsert(HashTable **pHashTable, char *Key, char *szFrom, char *szTo);
 void htFreeList(HashTable* first);
 void htFree(HashTable** pHashTable);
 
-#endif /* SYMTAB_H */
+#endif // SYMTAB_H

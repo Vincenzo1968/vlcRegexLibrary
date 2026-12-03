@@ -1,23 +1,22 @@
 /*
-   Copyright (C) 2013 Vincenzo Lo Cicero
-
+   Copyright (C) 2013-2026 Vincenzo Lo Cicero
    Author: Vincenzo Lo Cicero.
-   e-mail: vincenzo.locicero@libero.it
+   e-mail: vincenzolocicero68@gmail.com
        
-   This file is part of retoit.
+   This file is part of vlcRegexLibrary.
 
-   retoit is free software: you can redistribute it and/or modify
+   vlcRegexLibrary is free software: you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
    the Free Software Foundation, either version 3 of the License, or
    (at your option) any later version.
 
-   retoit is distributed in the hope that it will be useful,
+   vlcRegexLibrary is distributed in the hope that it will be useful,
    but WITHOUT ANY WARRANTY; without even the implied warranty of
    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
    GNU General Public License for more details.
 
    You should have received a copy of the GNU General Public License
-   along with retoit.  If not, see <http://www.gnu.org/licenses/>.
+   along with vlcRegexLibrary.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 %define api.pure full
@@ -240,7 +239,7 @@ static void apply_dupnames_flag(int *pDupNames, const char *s)
 	}
 }
 
-/* Se s ha la forma "R<numero>" (es. "R2"), restituisce <numero> >= 1; altrimenti 0. */
+/* If s has the form "R<number>" (e.g., "R2"), returns <number> >= 1; otherwise, 0. */
 static int parse_cond_r_group(const char *s)
 {
 	long n;
@@ -262,11 +261,9 @@ static int node_codepoint(const nodeType *n, uint32_t *cp)
 	return 1;
 }
 
-/*
- * Controlla un verbo di backtracking, nella forma "VERBO" o "VERBO:nome", e lo
- * porta in forma normale: "(*:x)" diventa "MARK:x" e un nome vuoto si omette.
- * Restituisce la stringa (da liberare) oppure NULL se il verbo non e' valido.
- */
+// Checks a backtracking verb, in the form "VERB" or "VERB:name", and
+// converts it to a normal form: "(*:x)" becomes "MARK:x", and an empty name is omitted.
+// Returns the string (which must be freed) or NULL if the verb is invalid..
 static char *normalize_backtrack_verb(const char *s)
 {
 	static const char *verbs[] = { "ACCEPT", "FAIL", "F", "COMMIT", "PRUNE", "SKIP", "THEN", "MARK" };
@@ -288,7 +285,7 @@ static char *normalize_backtrack_verb(const char *s)
 		}
 	}
 
-	/* MARK richiede un nome; PCRE ammette nomi lunghi al massimo 255 byte */
+	// MARK requires a name; PCRE allows names up to 255 bytes long
 	if ( !verb || (strcmp(verb, "MARK") == 0 && !name[0]) || strlen(name) > 255 )
 		return NULL;
 
@@ -398,7 +395,7 @@ goal:			re
 					RefLocation where;
 					char szError[1024];
 
-					/* ora che tutti i gruppi sono noti, si controllano i riferimenti in avanti */
+					// now that all the groups are known, the forward references are checked
 					if ( !frCheck(&pParam->fwdRefs, *countGroups, pParam->pHT_NamedGroups, &where, szError, sizeof(szError)) )
 					{
 						YYLTYPE location;
@@ -926,10 +923,9 @@ backref:
 					val.iVal = $1;
 					while ( firstDigit >= 10 )
 						firstDigit /= 10;
-					/*
-					 * Da \10 in poi, se i gruppi precedenti non bastano, PCRE legge un
-					 * codice ottale (a meno che la prima cifra sia 8 o 9).
-					 */
+						
+					// From \10 onwards, if the preceding groups are not sufficient, PCRE interprets
+					// it as an octal code (unless the first digit is 8 or 9).
 					if ( $1 >= 10 && $1 > *countGroups && firstDigit < 8 )
 					{
 						char digits[16];

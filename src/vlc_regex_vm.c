@@ -1,6 +1,28 @@
-#include "vlc_regex_vm.h"
+/*
+   Copyright (C) 2013-2026 Vincenzo Lo Cicero
+   Author: Vincenzo Lo Cicero.
+   e-mail: vincenzolocicero68@gmail.com
+       
+   This file is part of vlcRegexLibrary.
+
+   vlcRegexLibrary is free software: you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation, either version 3 of the License, or
+   (at your option) any later version.
+
+   vlcRegexLibrary is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License
+   along with vlcRegexLibrary.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
 #include <stdlib.h>
 #include <string.h>
+
+#include "vlc_regex_vm.h"
 
 #ifndef VLC_VM_MAX_BACKTRACK_STEPS
 #define VLC_VM_MAX_BACKTRACK_STEPS 10000000u
@@ -503,7 +525,7 @@ int vlc_vm_exec(const vlc_bytecode_prog_t *prog,
                                       start_offset, ovector, ovector_size);
     }
 
-    /* Fast-path diretto per stringhe letterali pure (es. "ERROR") */
+    // Direct fast-path for pure string literals (es. "ERROR")
     if (prog->is_pure_literal && prog->has_literal_prefix && prog->literal_prefix_len > 0) {
         if (start_offset >= subject_len) return VLC_MATCH_NOMATCH;
         const uint8_t *cand = find_next_candidate(prog, subject, subject_len, start_offset);
@@ -515,7 +537,7 @@ int vlc_vm_exec(const vlc_bytecode_prog_t *prog,
         return VLC_MATCH_OK;
     }
 
-    /* Fast-path diretto per pattern a singolo atomo ripetuto: SAVE 0 -> CHAR_PLUS|CLASS_PLUS -> SAVE 1 -> MATCH */
+    // Direct fast-path for repeated single-atom patterns: SAVE 0 -> CHAR_PLUS|CLASS_PLUS -> SAVE 1 -> MATCH */
     if (prog->code_len == 4 &&
         prog->code[0].op == VLC_OP_SAVE && prog->code[0].slot == 0 &&
         prog->code[2].op == VLC_OP_SAVE && prog->code[2].slot == 1 &&
@@ -584,7 +606,7 @@ int vlc_vm_exec(const vlc_bytecode_prog_t *prog,
     return VLC_MATCH_NOMATCH;
 }
 
-/* --- High-level simplified API implementation --- */
+// --- High-level simplified API implementation ---
 struct vlcregex {
     RegexAstResult ast;
     vlc_bytecode_prog_t *prog;

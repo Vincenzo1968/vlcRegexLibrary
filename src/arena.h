@@ -50,4 +50,4 @@ void *arenaAlloc(AstArena *pArena, size_t size);
 char *arenaStrdup(AstArena *pArena, const char *s);
 void arenaFree(AstArena *pArena);
 
-#endif /* ARENA_H */
+#endif // ARENA_H

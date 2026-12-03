@@ -130,24 +130,23 @@ typedef union _Valore
 
 typedef enum  _nodeEnum { typeCon, typeOpr } nodeEnum;
 
-/* constants */
+// constants
 typedef struct _conNodeType
 {
 	Valore value;
 } conNodeType;
 
-/* operators */
+// operators
 typedef struct _oprNodeType
 {
-    int oper;                   /* operator */
-    int nops;                   /* number of operands */
-    struct nodeTypeTag *op[1];  /* operands (expandable) */
+    int oper;                   // operator
+    int nops;                   // number of operands
+    struct nodeTypeTag *op[1];  // operands (expandable)
 } oprNodeType;
 
 typedef struct nodeTypeTag
 {
-    nodeEnum type;              /* type of node */
-	/*enumTipo1 type1; */
+    nodeEnum type;              // type of node
 	int type1;
 	int groupId;
 	uint32_t codepoint;
@@ -156,12 +155,12 @@ typedef struct nodeTypeTag
 	int firstCol;
 	int lastCol;
 
-    /* union must be last entry in nodeType */
-    /* because operNodeType may dynamically increase */
+    // union must be last entry in nodeType
+    // because operNodeType may dynamically increase
     union
 	{
-        conNodeType con;        /* constants */
-        oprNodeType opr;        /* operators */
+        conNodeType con;        // constants
+        oprNodeType opr;        // operators
     } u;
 } nodeType;
 
@@ -222,7 +221,7 @@ typedef struct _TranslateParams
 } TranslateParams;
 
 
-/* prototypes */
+// prototypes 
 nodeType *con(AstArena *pArena, int t1, Valore value);
 nodeType *conStr(AstArena *pArena, int t1, char *ownedStr);
 nodeType *opr(AstArena *pArena, int oper, int nops, ...);
@@ -230,4 +229,4 @@ nodeType *opr(AstArena *pArena, int oper, int nops, ...);
 void initTranslateParams(TranslateParams *pParams);
 void translate(nodeType *pTree, TranslateParams *pParams);
 
-#endif /* AST_H */
+#endif // AST_H 
