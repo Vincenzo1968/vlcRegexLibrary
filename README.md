@@ -1,6 +1,6 @@
 # vlcRegexLibrary
 
-**vlcRegexLibrary** (`libvlcregex`) is a fast, lightweight, and memory-safe C library designed to parse PCRE-like regular expressions into a structured Abstract Syntax Tree (AST).
+**vlcRegexLibrary** (`libvlcregex`) is a fast, lightweight, and memory-safe C library designed to parse PCRE-like regular expressions into a structured Abstract Syntax Tree (AST), compile them into bytecode, and execute matches on an optimized backtracking Virtual Machine (VM).
 
 Built with **Flex**, **Bison**, and **GNU Autotools / Libtool**, it compiles into both shared (`.so`) and static (`.a`) libraries with zero external runtime dependencies.
 
@@ -10,6 +10,7 @@ Built with **Flex**, **Bison**, and **GNU Autotools / Libtool**, it compiles int
 * **Full UTF-8 & Unicode Support**: Native UTF-8 decoding, Unicode general categories, special PCRE2 properties (`\p{Any}`, `\p{Xan}`, `\p{Xps}`, `\p{Xsp}`, `\p{Xuc}`, `\p{Xwd}`, `\p{Lc}`), scripts, blocks (`\p{...}`, `\P{...}`, `\p{^...}`), and normalized codepoint representation (`\x{...}`, `\o{...}`, `\N{U+...}`).
 * **Binary-Safe Parsing**: Handles patterns with embedded NUL bytes (`\0`) via explicit length-based input (`vlcregex_parse(pattern, len, ...)`).
 * **Arena-Based Memory Management**: Fast allocation and single-call cleanup (`vlcregex_ast_free`), verified with Valgrind for zero memory leaks.
+* **Bytecode Compiler & Optimized VM**: Compiles AST nodes into compact bytecode with literal `memchr` fast-skip, 256-bit start-byte bitmaps, character-class deduplication, zero-allocation backtrack frames, and specialized repetition opcodes (`CHAR_PLUS`, `CLASS_PLUS`, `ANY_PLUS`, `*_STAR`, `*_REPEAT`).
 * **Structured Error Reporting**: Thread-safe, reentrant scanner and parser returning exact line/column spans and descriptive error messages without writing to `stderr`.
 
 ## PCRE2 Compatibility & Extensions
@@ -48,10 +49,46 @@ sudo ldconfig
 
 This installs:
 * Shared and static libraries (`libvlcregex.so`, `libvlcregex.a`) into `/usr/local/lib`
-* Public headers (`vlc_regex_parser.h`, `ast.h`, `unicode_tables.h`) into `/usr/local/include`
+* Public headers (`vlc_regex_parser.h`, `vlc_regex_compile.h`, `vlc_regex_vm.h`, `ast.h`, `unicode_tables.h`) into `/usr/local/include`
 * Example binaries (`retoit`, `ittore`) into `/usr/local/bin`
 
 ## Quick Start (C API)
+
+### 1. High-Level Compile & Match (`vlc_regex_vm.h`)
+
+```c
+#include <stdio.h>
+#include <string.h>
+#include <vlc_regex_vm.h>
+
+int main(void)
+{
+    const char *pattern = "([a-z]+)-(\\d+)";
+    const char *subject = "Order id: item-42!";
+    RegexError err;
+    int ovector = {-1, -1, -1, -1, -1, -1};
+
+    vlcregex_t *re = vlcregex_compile(pattern, strlen(pattern), &err);
+    if (!re) {
+        fprintf(stderr, "Compile error at col %d:%d: %s\n",
+                err.firstColumn, err.lastColumn, err.message);
+        return 1;
+    }
+
+    if (vlcregex_exec(re, subject, strlen(subject), 0, ovector, 6) == VLC_MATCH_OK) {
+        printf("Full match [%d..%d]: %.*s\n",
+               ovector, ovector, ovector - ovector, subject + ovector);
+        printf("Group 1: %.*s, Group 2: %.*s\n",
+               ovector - ovector, subject + ovector,
+               ovector - ovector, subject + ovector);
+    }
+
+    vlcregex_free(re);
+    return 0;
+}
+```
+
+### 2. AST Inspection (`vlc_regex_parser.h`)
 
 ```c
 #include <stdio.h>

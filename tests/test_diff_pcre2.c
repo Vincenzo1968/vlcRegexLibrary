@@ -75,6 +75,22 @@ static void gen_grammar_subject(char *buf, size_t cap, unsigned *seed) {
 }
 
 int main(void) {
+    /* Test high-level wrapper API vlcregex_compile / vlcregex_exec / vlcregex_free */
+    {
+        RegexError werr;
+        const char *wpat = "([a-z]+)-(\\d+)";
+        const char *wsub = "id: item-42!";
+        int wov[6] = {-1, -1, -1, -1, -1, -1};
+        vlcregex_t *wre = vlcregex_compile(wpat, strlen(wpat), &werr);
+        assert(wre != NULL);
+        assert(vlcregex_capture_count(wre) == 2);
+        assert(vlcregex_exec(wre, wsub, strlen(wsub), 0, wov, 6) == VLC_MATCH_OK);
+        assert(wov[0] == 4 && wov[1] == 11);
+        assert(wov[2] == 4 && wov[3] == 8);
+        assert(wov[4] == 9 && wov[5] == 11);
+        vlcregex_free(wre);
+    }
+
     check_pair("a(b+)c", "xxabbbc yy");
     check_pair("a(b*?)c", "abbbc");
     check_pair("[a-c]+", "123abcXYZ");

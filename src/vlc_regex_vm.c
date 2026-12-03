@@ -583,3 +583,53 @@ int vlc_vm_exec(const vlc_bytecode_prog_t *prog,
 
     return VLC_MATCH_NOMATCH;
 }
+
+/* --- High-level simplified API implementation --- */
+struct vlcregex {
+    RegexAstResult ast;
+    vlc_bytecode_prog_t *prog;
+};
+
+vlcregex_t *vlcregex_compile(const char *pattern,
+                             size_t pattern_len,
+                             RegexError *out_err) {
+    if (!pattern) return NULL;
+    vlcregex_t *re = calloc(1, sizeof(vlcregex_t));
+    if (!re) return NULL;
+
+    if (!vlcregex_parse(pattern, pattern_len, &re->ast, out_err)) {
+        free(re);
+        return NULL;
+    }
+
+    re->prog = vlc_regex_compile_ast(&re->ast.arena, re->ast.root,
+                                     (uint32_t)re->ast.groupCount);
+    if (!re->prog) {
+        vlcregex_ast_free(&re->ast);
+        free(re);
+        return NULL;
+    }
+
+    return re;
+}
+
+int vlcregex_exec(const vlcregex_t *re,
+                  const char *subject,
+                  size_t subject_len,
+                  size_t start_offset,
+                  int *ovector,
+                  size_t ovector_size) {
+    if (!re || !re->prog) return VLC_MATCH_ERROR;
+    return vlc_vm_exec(re->prog, (const uint8_t *)subject, subject_len,
+                       start_offset, ovector, ovector_size);
+}
+
+int vlcregex_capture_count(const vlcregex_t *re) {
+    return re ? re->ast.groupCount : -1;
+}
+
+void vlcregex_free(vlcregex_t *re) {
+    if (!re) return;
+    vlcregex_ast_free(&re->ast);
+    free(re);
+}
