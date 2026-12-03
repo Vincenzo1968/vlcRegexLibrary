@@ -95,6 +95,22 @@ int main(void) {
     check_pair("a(b*?)c", "abbbc");
     check_pair("[a-c]+", "123abcXYZ");
     check_pair("^hello", "hello world");
+    /* ancore: ^ \A \z $ \Z non sono multilinea */
+    check_pair("^b", "a\nb");
+    check_pair("\\Ab", "a\nb");
+    check_pair("b$", "b\na");
+    check_pair("a$", "a\n");
+    check_pair("a\\Z", "a\n");
+    check_pair("a\\z", "a\n");
+    check_pair("$", "abc\n");
+    /* cicli con corpo annullabile */
+    check_pair("(a*)*", "aaa");
+    check_pair("(a*)+b", "aab");
+    check_pair("(a|b*)*c", "abbc");
+    check_pair("(|a)+", "aa");
+    check_pair("(a*?)*x", "aax");
+    check_pair("(?:a*)*x", "zaax");
+    check_pair("(a?)*?b", "aab");
     check_pair("[A-Za-z\\xC0-\\xD6\\xD9-\\xF6\\xF9-\\xFF]+", "123 Caffè_99");
     unsigned seed = 20261203u; char pat[256], subj[64];
     for (int i = 0; i < 2000; i++) {

@@ -32,6 +32,7 @@ extern "C" {
 #endif
 
 #define VLC_MAX_LITERAL_PREFIX 32
+#define VLC_MAX_MARKS 32
 
 typedef enum {
     VLC_OP_NOP = 0,
@@ -51,6 +52,11 @@ typedef enum {
     VLC_OP_SAVE,
     VLC_OP_ANCHOR_BOL,
     VLC_OP_ANCHOR_EOL,
+    VLC_OP_ANCHOR_BOS,    /* ^ e \A: solo inizio subject */
+    VLC_OP_ANCHOR_EOS,    /* \z: solo fine subject */
+    VLC_OP_ANCHOR_EOS_NL, /* $ e \Z: fine subject o prima del \n finale */
+    VLC_OP_MARK,          /* slot = registro: memorizza sp all'inizio di un'iterazione */
+    VLC_OP_LOOP_BACK,     /* target = inizio ciclo; esce se l'iterazione non ha consumato nulla */
     VLC_OP_MATCH
 } vlc_op_t;
 
@@ -88,6 +94,7 @@ typedef struct {
     bool anchored_bol;
 
     uint32_t capture_count;
+    uint32_t mark_count;
     bool needs_ast_fallback;
     bool compile_error;
 } vlc_bytecode_prog_t;

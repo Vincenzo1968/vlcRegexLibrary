@@ -356,6 +356,42 @@ static bool try_emit_atom_bounded(vlc_bytecode_prog_t *p, const nodeType *child,
     return false;
 }
 
+/* true se il nodo puo' corrispondere alla stringa vuota (conservativo: nodi ignoti -> true) */
+static bool node_nullable(const nodeType *n) {
+    if (!n) return true;
+    if (n->type == typeCon) {
+        switch (n->type1) {
+            case AST_EMPTY: case AST_ANCHOR_BEGIN: case AST_ANCHOR_END:
+            case AST_ANCHOR_STR_BEGIN: case AST_ANCHOR_STR_END: case AST_ANCHOR_STR_END_NL:
+                return true;
+            default: return false;
+        }
+    }
+    switch (n->type1) {
+        case AST_CONCATENATION: return node_nullable(n->u.opr.op[0]) && node_nullable(n->u.opr.op[1]);
+        case AST_OR: return node_nullable(n->u.opr.op[0]) || node_nullable(n->u.opr.op[1]);
+        case AST_GROUP: case AST_NAMED_GROUP: case AST_NONCAP_GROUP: case AST_ATOMIC_GROUP:
+            return node_nullable(n->u.opr.op[n->u.opr.nops - 1]);
+        case AST_STAR: case AST_LAZY_STAR: case AST_QUESTION: case AST_LAZY_QUESTION: return true;
+        case AST_PLUS: case AST_LAZY_PLUS: return node_nullable(n->u.opr.op[0]);
+        case AST_REPRANGE: case AST_LAZY_REPRANGE:
+            return n->u.opr.op[0]->u.con.value.iVal == 0 || node_nullable(n->u.opr.op[2]);
+        case AST_POSITIVE_SET: case AST_NEGATIVE_SET: return false;
+        default: return true;
+    }
+}
+
+/* Emette il corpo di un ciclo illimitato; se il corpo e' annullabile protegge dai giri a vuoto. */
+static bool emit_loop_body(vlc_bytecode_prog_t *p, const nodeType *child, int32_t loop_start) {
+    if (!node_nullable(child)) {
+        return emit_node(p, child) && emit_insn(p, VLC_OP_JUMP, loop_start, 0, 0, 0) >= 0;
+    }
+    if (p->mark_count >= VLC_MAX_MARKS) { p->compile_error = true; return false; }
+    uint32_t reg = p->mark_count++;
+    if (emit_insn(p, VLC_OP_MARK, -1, reg, 0, 0) < 0) return false;
+    return emit_node(p, child) && emit_insn(p, VLC_OP_LOOP_BACK, loop_start, reg, 0, 0) >= 0;
+}
+
 static bool emit_repeat(vlc_bytecode_prog_t *p, const nodeType *child, int min_r, int max_r, bool greedy) {
     if (max_r == -1 && greedy && min_r >= 0 && try_emit_atom_repeat(p, child, min_r)) return true;
     if (max_r >= min_r && greedy && try_emit_atom_bounded(p, child, min_r, max_r)) return true;
@@ -365,13 +401,13 @@ static bool emit_repeat(vlc_bytecode_prog_t *p, const nodeType *child, int min_r
         int32_t split_idx = emit_insn(p, VLC_OP_SPLIT, -1, 0, 0, 0);
         if (split_idx < 0) return false;
         if (greedy) {
-            if (!emit_node(p, child) || emit_insn(p, VLC_OP_JUMP, loop_start, 0, 0, 0) < 0) return false;
+            if (!emit_loop_body(p, child, loop_start)) return false;
             patch_target(p, split_idx, (int32_t)p->code_len);
         } else {
             int32_t jump_exit = emit_insn(p, VLC_OP_JUMP, -1, 0, 0, 0);
             if (jump_exit < 0) return false;
             int32_t child_start = (int32_t)p->code_len;
-            if (!emit_node(p, child) || emit_insn(p, VLC_OP_JUMP, loop_start, 0, 0, 0) < 0) return false;
+            if (!emit_loop_body(p, child, loop_start)) return false;
             patch_target(p, split_idx, child_start);
             patch_target(p, jump_exit, (int32_t)p->code_len);
         }
@@ -413,8 +449,9 @@ static bool emit_node(vlc_bytecode_prog_t *p, const nodeType *node) {
         switch (node->type1) {
             case AST_EMPTY: return true;
             case AST_ANY: return emit_insn(p, VLC_OP_ANY, -1, 0, 0, 0) >= 0;
-            case AST_ANCHOR_BEGIN: case AST_ANCHOR_STR_BEGIN: return emit_insn(p, VLC_OP_ANCHOR_BOL, -1, 0, 0, 0) >= 0;
-            case AST_ANCHOR_END: case AST_ANCHOR_STR_END: return emit_insn(p, VLC_OP_ANCHOR_EOL, -1, 0, 0, 0) >= 0;
+            case AST_ANCHOR_BEGIN: case AST_ANCHOR_STR_BEGIN: return emit_insn(p, VLC_OP_ANCHOR_BOS, -1, 0, 0, 0) >= 0;
+            case AST_ANCHOR_END: case AST_ANCHOR_STR_END_NL: return emit_insn(p, VLC_OP_ANCHOR_EOS_NL, -1, 0, 0, 0) >= 0;
+            case AST_ANCHOR_STR_END: return emit_insn(p, VLC_OP_ANCHOR_EOS, -1, 0, 0, 0) >= 0;
             case AST_POSIX_DIGIT: case AST_POSIX_LOWER: case AST_POSIX_UPPER:
             case AST_POSIX_ALPHA: case AST_POSIX_ALNUM: case AST_POSIX_WORD:
             case AST_POSIX_SPACE: case AST_POSIX_BLANK: case AST_POSIX_XDIGIT:

@@ -19,6 +19,7 @@
    along with vlcRegexLibrary.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -33,6 +34,7 @@ typedef struct
     size_t pc;
     size_t sp;
     int *saved_slots;
+    uint32_t restore; /* 0 = frame normale; r+1 = ripristina marks[r] = sp */
 } vlc_bt_frame_t;
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -51,7 +53,8 @@ int vlc_ast_match_fallback(const nodeType *ast_root,
     (void)start_offset;
     (void)ovector;
     (void)ovector_size;
-    return 0;
+    /* Nessun fallback disponibile: segnala errore invece di un falso "nessuna corrispondenza". */
+    return VLC_MATCH_ERROR;
 }
 
 static int run_from_pos(const vlc_bytecode_prog_t *prog,
@@ -98,6 +101,9 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
     }
     if (ovector_size > 0) slots[0] = (int)init_sp;
     const bool need_slot_snap = (prog->capture_count > 0 && ovector_size > 2);
+
+    size_t marks[VLC_MAX_MARKS];
+    for (size_t i = 0; i < VLC_MAX_MARKS; i++) marks[i] = (size_t)-1;
 
     size_t pc = 0;
     size_t sp = init_sp;
@@ -431,6 +437,59 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
                 pc++;
                 break;
 
+            case VLC_OP_ANCHOR_BOS:
+                if (sp == 0) pc++; else goto backtrack;
+                break;
+
+            case VLC_OP_ANCHOR_EOS:
+                if (sp == subject_len) pc++; else goto backtrack;
+                break;
+
+            case VLC_OP_ANCHOR_EOS_NL:
+                if (sp == subject_len || (sp + 1 == subject_len && subject[sp] == (uint8_t)'\n')) pc++;
+                else goto backtrack;
+                break;
+
+            case VLC_OP_MARK: {
+                if (in->slot >= VLC_MAX_MARKS) {
+                    free_bt_stack(stack, stack_top);
+                    if (stack_heap) free(stack);
+                    if (slots_heap) free(slots);
+                    return VLC_MATCH_ERROR;
+                }
+                if (stack_top == stack_cap) {
+                    size_t new_cap = stack_cap * 2;
+                    vlc_bt_frame_t *tmp = stack_heap
+                        ? realloc(stack, new_cap * sizeof(vlc_bt_frame_t))
+                        : malloc(new_cap * sizeof(vlc_bt_frame_t));
+                    if (!tmp) {
+                        free_bt_stack(stack, stack_top);
+                        if (stack_heap) free(stack);
+                        if (slots_heap) free(slots);
+                        return VLC_MATCH_ERROR;
+                    }
+                    if (!stack_heap) {
+                        memcpy(tmp, stack, stack_top * sizeof(vlc_bt_frame_t));
+                        stack_heap = true;
+                    }
+                    stack = tmp;
+                    stack_cap = new_cap;
+                }
+                stack[stack_top++] = (vlc_bt_frame_t){ .pc = 0, .sp = marks[in->slot],
+                                                       .saved_slots = NULL, .restore = in->slot + 1u };
+                marks[in->slot] = sp;
+                pc++;
+                break;
+            }
+
+            case VLC_OP_LOOP_BACK:
+                if (in->slot < VLC_MAX_MARKS && marks[in->slot] == sp) {
+                    pc++;                       /* iterazione vuota: esci dal ciclo */
+                } else {
+                    pc = (size_t)in->target;
+                }
+                break;
+
             case VLC_OP_ANCHOR_BOL:
                 if (sp == 0 || (sp > 0 && subject[sp - 1] == (uint8_t)'\n')) {
                     pc++;
@@ -465,6 +524,10 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
             return VLC_MATCH_NOMATCH;
         }
         vlc_bt_frame_t f = stack[--stack_top];
+        if (f.restore) {
+            marks[f.restore - 1u] = f.sp;
+            goto backtrack;
+        }
         pc = f.pc;
         sp = f.sp;
         if (ovector_size > 0 && f.saved_slots) {
@@ -627,6 +690,13 @@ vlcregex_t *vlcregex_compile(const char *pattern,
     re->prog = vlc_regex_compile_ast(&re->ast.arena, re->ast.root,
                                      (uint32_t)re->ast.groupCount);
     if (!re->prog) {
+        if (out_err) {
+            out_err->hasError = 1;
+            out_err->line = 1;
+            out_err->firstColumn = 1;
+            out_err->lastColumn = 1;
+            snprintf(out_err->message, sizeof(out_err->message), "bytecode compilation failed");
+        }
         vlcregex_ast_free(&re->ast);
         free(re);
         return NULL;
