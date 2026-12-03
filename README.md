@@ -66,7 +66,7 @@ int main(void)
     const char *pattern = "([a-z]+)-(\\d+)";
     const char *subject = "Order id: item-42!";
     RegexError err;
-    int ovector = {-1, -1, -1, -1, -1, -1};
+    int ovector[6] = {-1, -1, -1, -1, -1, -1};
 
     vlcregex_t *re = vlcregex_compile(pattern, strlen(pattern), &err);
     if (!re) {
@@ -77,10 +77,10 @@ int main(void)
 
     if (vlcregex_exec(re, subject, strlen(subject), 0, ovector, 6) == VLC_MATCH_OK) {
         printf("Full match [%d..%d]: %.*s\n",
-               ovector, ovector, ovector - ovector, subject + ovector);
+               ovector[0], ovector[1], ovector[1] - ovector[0], subject + ovector[0]);
         printf("Group 1: %.*s, Group 2: %.*s\n",
-               ovector - ovector, subject + ovector,
-               ovector - ovector, subject + ovector);
+               ovector[3] - ovector[2], subject + ovector[2],
+               ovector[5] - ovector[4], subject + ovector[4]);
     }
 
     vlcregex_free(re);
