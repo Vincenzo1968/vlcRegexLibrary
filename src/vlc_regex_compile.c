@@ -255,7 +255,42 @@ static void patch_target(vlc_bytecode_prog_t *p, int32_t insn_idx, int32_t new_t
 
 static bool emit_node(vlc_bytecode_prog_t *p, const nodeType *node);
 
+static bool try_emit_atom_plus(vlc_bytecode_prog_t *p, const nodeType *child, int min_r) {
+    if (!child || min_r < 1) return false;
+    uint8_t b = 0;
+    if (get_node_byte(child, &b)) {
+        return emit_insn(p, VLC_OP_CHAR_PLUS, -1, (uint32_t)min_r, 0, b) >= 0;
+    }
+    if (child->type == typeCon) {
+        if (child->type1 == AST_SPECIALCHAR) {
+            uint8_t bits[32] = {0}; bool neg = false;
+            if (fill_special_shorthand(bits, (unsigned char)child->u.con.value.cVal, &neg)) {
+                return emit_insn(p, VLC_OP_CLASS_PLUS, -1, (uint32_t)min_r, add_char_class(p, bits, neg), 0) >= 0;
+            }
+        }
+        switch (child->type1) {
+            case AST_POSIX_DIGIT: case AST_POSIX_LOWER: case AST_POSIX_UPPER:
+            case AST_POSIX_ALPHA: case AST_POSIX_ALNUM: case AST_POSIX_WORD:
+            case AST_POSIX_SPACE: case AST_POSIX_BLANK: case AST_POSIX_XDIGIT:
+            case AST_POSIX_ASCII: case AST_POSIX_CNTRL: case AST_POSIX_GRAPH:
+            case AST_POSIX_PRINT: case AST_POSIX_PUNCT: {
+                uint8_t bits[32] = {0}; fill_posix_bits(bits, child->type1);
+                return emit_insn(p, VLC_OP_CLASS_PLUS, -1, (uint32_t)min_r, add_char_class(p, bits, false), 0) >= 0;
+            }
+            default: break;
+        }
+    } else if (child->type1 == AST_POSITIVE_SET || child->type1 == AST_NEGATIVE_SET) {
+        uint8_t bits[32] = {0};
+        if (collect_set_bits(child->u.opr.op[0], bits)) {
+            return emit_insn(p, VLC_OP_CLASS_PLUS, -1, (uint32_t)min_r,
+                             add_char_class(p, bits, child->type1 == AST_NEGATIVE_SET), 0) >= 0;
+        }
+    }
+    return false;
+}
+
 static bool emit_repeat(vlc_bytecode_prog_t *p, const nodeType *child, int min_r, int max_r, bool greedy) {
+    if (max_r == -1 && greedy && min_r >= 1 && try_emit_atom_plus(p, child, min_r)) return true;
     for (int i = 0; i < min_r; i++) if (!emit_node(p, child)) return false;
     if (max_r == -1) {
         int32_t loop_start = (int32_t)p->code_len;
