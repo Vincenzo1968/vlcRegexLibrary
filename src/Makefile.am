@@ -11,11 +11,17 @@ libvlcregex_la_SOURCES = \
 	unicode_tables.c unicode_tables.h \
 	ast.c ast.h \
 	parser.y lexer.l \
-	vlc_regex_parser.c vlc_regex_parser.h
+	vlc_regex_parser.c vlc_regex_parser.h \
+	vlc_regex_compile.c vlc_regex_compile.h \
+	vlc_regex_vm.c vlc_regex_vm.h
 
 libvlcregex_la_LDFLAGS = -version-info 1:0:0
 
-include_HEADERS = vlc_regex_parser.h ast.h unicode_tables.h fwdrefs.h symtab.h arena.h
+include_HEADERS = \
+	vlc_regex_parser.h \
+	vlc_regex_compile.h \
+	vlc_regex_vm.h \
+	ast.h unicode_tables.h fwdrefs.h symtab.h arena.h
 
 BUILT_SOURCES = parser.c parser.h lexer.c lexer.h
 CLEANFILES = parser.c parser.h parser.output lexer.c lexer.h
@@ -25,3 +31,4 @@ lexer.c lexer.h: lexer.l
 
 parser.c parser.h: parser.y
 	bison -vd -o parser.c parser.y
+

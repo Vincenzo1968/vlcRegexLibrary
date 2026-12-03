@@ -1,0 +1,75 @@
+#ifndef VLC_REGEX_COMPILE_H
+#define VLC_REGEX_COMPILE_H
+
+#include <stddef.h>
+#include <stdint.h>
+#include <stdbool.h>
+#include "ast.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define VLC_MAX_LITERAL_PREFIX 32
+
+typedef enum {
+    VLC_OP_NOP = 0,
+    VLC_OP_CHAR,
+    VLC_OP_ANY,
+    VLC_OP_CLASS,
+    VLC_OP_JUMP,
+    VLC_OP_SPLIT,
+    VLC_OP_SAVE,
+    VLC_OP_ANCHOR_BOL,
+    VLC_OP_ANCHOR_EOL,
+    VLC_OP_MATCH
+} vlc_op_t;
+
+typedef struct {
+    uint32_t bits[8];
+    bool negated;
+} vlc_char_class_t;
+
+typedef struct {
+    vlc_op_t op;
+    int32_t target;
+    uint32_t slot;
+    uint32_t class_id;
+    uint8_t ch;
+} vlc_insn_t;
+
+typedef struct {
+    AstArena *arena;
+    const nodeType *ast_root;
+
+    vlc_insn_t *code;
+    size_t code_len;
+    size_t code_cap;
+
+    vlc_char_class_t *classes;
+    size_t classes_len;
+    size_t classes_cap;
+
+    uint8_t literal_prefix[VLC_MAX_LITERAL_PREFIX];
+    size_t literal_prefix_len;
+    bool has_literal_prefix;
+    uint8_t start_bitmap[32];
+    bool has_start_bitmap;
+    bool anchored_bol;
+
+    uint32_t capture_count;
+    bool needs_ast_fallback;
+    bool compile_error;
+} vlc_bytecode_prog_t;
+
+vlc_bytecode_prog_t *vlc_regex_compile_ast(AstArena *arena,
+                                           const nodeType *ast_root,
+                                           uint32_t capture_count);
+
+void vlc_bytecode_dump(const vlc_bytecode_prog_t *prog);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif // VLC_REGEX_COMPILE_H

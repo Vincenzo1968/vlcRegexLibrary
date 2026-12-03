@@ -14,6 +14,7 @@ AM_PROG_AR
 LT_INIT
 AC_PROG_YACC
 AC_PROG_LEX([noyywrap])
+PKG_CHECK_MODULES([PCRE2], [libpcre2-8])
 
 # Checks for header files.
 AC_CHECK_HEADERS([malloc.h stdlib.h string.h])

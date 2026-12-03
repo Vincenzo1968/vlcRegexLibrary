@@ -1,0 +1,91 @@
+#define PCRE2_CODE_UNIT_WIDTH 8
+#include <pcre2.h>
+#include "vlc_regex_parser.h"
+#include "vlc_regex_compile.h"
+#include "vlc_regex_vm.h"
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int run_pcre2(const char *pat, const char *subj, size_t subj_len, int *out_ov, size_t ov_pairs) {
+    int errcode = 0; PCRE2_SIZE erroff = 0;
+    pcre2_code *re = pcre2_compile((PCRE2_SPTR)pat, PCRE2_ZERO_TERMINATED, 0, &errcode, &erroff, NULL);
+    if (!re) return -99;
+    pcre2_match_data *md = pcre2_match_data_create(ov_pairs, NULL);
+    int rc = pcre2_match(re, (PCRE2_SPTR)subj, subj_len, 0, 0, md, NULL);
+    if (rc >= 0) {
+        PCRE2_SIZE *ov = pcre2_get_ovector_pointer(md);
+        for (size_t i = 0; i < ov_pairs * 2; i++) out_ov[i] = (ov[i] == PCRE2_UNSET) ? -1 : (int)ov[i];
+    }
+    pcre2_match_data_free(md); pcre2_code_free(re);
+    return rc;
+}
+
+static void check_pair(const char *pat, const char *subj) {
+    const size_t ov_pairs = 8;
+    int vlc_ov[16], pcre_ov[16];
+    for (size_t i = 0; i < ov_pairs * 2; i++) { vlc_ov[i] = -1; pcre_ov[i] = -1; }
+    int pcre_rc = run_pcre2(pat, subj, strlen(subj), pcre_ov, ov_pairs);
+    if (pcre_rc == -99) return;
+    RegexAstResult res; RegexError err;
+    assert(vlcregex_parse(pat, strlen(pat), &res, &err) == 1);
+    vlc_bytecode_prog_t *prog = vlc_regex_compile_ast(&res.arena, res.root, (uint32_t)res.groupCount);
+    assert(prog != NULL && !prog->needs_ast_fallback);
+    int vlc_rc = vlc_vm_exec(prog, (const uint8_t *)subj, strlen(subj), 0, vlc_ov, ov_pairs * 2);
+    if ((pcre_rc >= 0) != (vlc_rc == VLC_MATCH_OK)) {
+        fprintf(stderr, "MISMATCH match: pat='%s' subj='%s' pcre_rc=%d vlc_rc=%d\n", pat, subj, pcre_rc, vlc_rc);
+        vlc_bytecode_dump(prog); abort();
+    }
+    if (pcre_rc >= 0) {
+        size_t check_slots = ((size_t)res.groupCount + 1u) * 2u;
+        if (check_slots > ov_pairs * 2u) check_slots = ov_pairs * 2u;
+        for (size_t i = 0; i < check_slots; i++) {
+            if (vlc_ov[i] != pcre_ov[i]) {
+                fprintf(stderr, "MISMATCH ovector[%zu]: pat='%s' subj='%s' vlc=%d pcre=%d\n", i, pat, subj, vlc_ov[i], pcre_ov[i]);
+                vlc_bytecode_dump(prog); abort();
+            }
+        }
+    }
+    vlcregex_ast_free(&res);
+}
+
+static void gen_grammar_regex(char *buf, size_t cap, unsigned *seed) {
+    static const char *atoms[] = {"a", "b", "c", "[ab]", "[a-c]", ".", "\\d", "\\w"};
+    static const char *quants[] = {"", "?", "*", "+", "*?", "+?", "{1,3}", "{1,3}?"};
+    size_t pos = 0;
+    int terms = 1 + (int)(rand_r(seed) % 4);
+    for (int t = 0; t < terms && pos + 24 < cap; t++) {
+        if (t > 0 && (rand_r(seed) % 5) == 0) buf[pos++] = '|';
+        bool grp = (rand_r(seed) % 3) == 0;
+        const char *at = atoms[rand_r(seed) % (sizeof(atoms) / sizeof(atoms[0]))];
+        const char *qt = quants[rand_r(seed) % (sizeof(quants) / sizeof(quants[0]))];
+        if (grp) pos += (size_t)snprintf(buf + pos, cap - pos, "(%s)%s", at, qt);
+        else     pos += (size_t)snprintf(buf + pos, cap - pos, "%s%s", at, qt);
+    }
+    buf[pos] = '\0';
+}
+
+static void gen_grammar_subject(char *buf, size_t cap, unsigned *seed) {
+    static const char alphabet[] = "abc12_\n ";
+    size_t len = (size_t)(rand_r(seed) % 24);
+    if (len >= cap) len = cap - 1;
+    for (size_t i = 0; i < len; i++) buf[i] = alphabet[rand_r(seed) % (sizeof(alphabet) - 1)];
+    buf[len] = '\0';
+}
+
+int main(void) {
+    check_pair("a(b+)c", "xxabbbc yy");
+    check_pair("a(b*?)c", "abbbc");
+    check_pair("[a-c]+", "123abcXYZ");
+    check_pair("^hello", "hello world");
+    check_pair("[A-Za-z\\xC0-\\xD6\\xD9-\\xF6\\xF9-\\xFF]+", "123 Caffè_99");
+    unsigned seed = 20261203u; char pat[256], subj[64];
+    for (int i = 0; i < 2000; i++) {
+        gen_grammar_regex(pat, sizeof(pat), &seed);
+        gen_grammar_subject(subj, sizeof(subj), &seed);
+        check_pair(pat, subj);
+    }
+    printf("Differential PCRE2 + grammar fuzzing (real parser AST) passed.\n");
+    return 0;
+}

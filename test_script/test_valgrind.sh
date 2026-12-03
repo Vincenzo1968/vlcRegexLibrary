@@ -1,6 +1,11 @@
 #!/bin/bash
 set -u
 
+FAST_MODE=0
+if [ "${1:-}" = "--fast" ]; then
+  FAST_MODE=1
+fi
+
 PREFIX="${PREFIX:-/usr/local}"
 RETOIT="${RETOIT:-$PREFIX/bin/retoit}"
 ITTORE="${ITTORE:-$PREFIX/bin/ittore}"
@@ -162,6 +167,14 @@ int main(void)
 }
 CEOF
 
+if [ "$FAST_MODE" -eq 1 ]; then
+  echo "=== MODALITÀ FAST: saltati i test roundtrip/ittore ==="
+  echo "============================================================"
+  echo "RIEPILOGO VALGRIND (FAST): $pass passati, $fail falliti"
+  [ "$fail" -eq 0 ]
+  exit $?
+fi
+
 if gcc -Wall -Wextra -pedantic -I"$INCDIR" "$tmpdir/api_check.c" -L"$LIBDIR" -lvlcregex -o "$tmpdir/api_shared"; then
   run_vg "libvlcregex.so (installed shared library)" 1 "$tmpdir/api_shared"
 else
@@ -176,6 +189,16 @@ else
   fail=$((fail + 1))
 fi
 echo
+
+if [ "$FAST_MODE" -eq 1 ]; then
+  if [ -x "./tests/test_diff_pcre2" ]; then
+    run_vg "test_diff_pcre2 (VM + fuzzing)" 1 libtool --mode=execute ./tests/test_diff_pcre2
+  fi
+  echo "============================================================"
+  echo "RIEPILOGO VALGRIND (FAST): $pass passati, $fail falliti"
+  [ "$fail" -eq 0 ]
+  exit $?
+fi
 
 echo "=== 1. TEST VALIDI + ROUNDTRIP CON VALGRIND ===" 
 for r in "${valid_regexes[@]}"; do
