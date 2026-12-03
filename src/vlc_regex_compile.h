@@ -23,6 +23,8 @@ typedef enum {
     VLC_OP_CHAR_STAR,
     VLC_OP_CLASS_STAR,
     VLC_OP_ANY_STAR,
+    VLC_OP_CHAR_REPEAT,
+    VLC_OP_CLASS_REPEAT,
     VLC_OP_JUMP,
     VLC_OP_SPLIT,
     VLC_OP_SAVE,

@@ -263,6 +263,99 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
                 break;
             }
 
+            case VLC_OP_CHAR_REPEAT: {
+                size_t start_sp = sp;
+                size_t min_r = (size_t)(in->slot >> 16);
+                size_t max_r = (size_t)(in->slot & 0xFFFFu);
+                size_t limit = (subject_len - sp < max_r) ? (sp + (subject_len - sp)) : (sp + max_r);
+                uint8_t ch = in->ch;
+                while (sp < limit && subject[sp] == ch) sp++;
+                if (sp - start_sp < min_r) goto backtrack;
+                bool at_end = (pc + 2 < prog->code_len &&
+                               prog->code[pc + 1].op == VLC_OP_SAVE &&
+                               prog->code[pc + 1].slot == 1 &&
+                               prog->code[pc + 2].op == VLC_OP_MATCH);
+                if (!at_end && sp > start_sp + min_r) {
+                    for (size_t bsp = start_sp + min_r; bsp < sp; bsp++) {
+                        if (stack_top == stack_cap) {
+                            size_t new_cap = stack_cap * 2;
+                            vlc_bt_frame_t *tmp = stack_heap
+                                ? realloc(stack, new_cap * sizeof(vlc_bt_frame_t))
+                                : malloc(new_cap * sizeof(vlc_bt_frame_t));
+                            if (!tmp) {
+                                free_bt_stack(stack, stack_top);
+                                if (stack_heap) free(stack);
+                                if (slots_heap) free(slots);
+                                return VLC_MATCH_ERROR;
+                            }
+                            if (!stack_heap) { memcpy(tmp, stack, stack_top * sizeof(vlc_bt_frame_t)); stack_heap = true; }
+                            stack = tmp; stack_cap = new_cap;
+                        }
+                        int *snap = NULL;
+                        if (need_slot_snap) {
+                            snap = malloc(slot_count * sizeof(int));
+                            if (!snap) {
+                                free_bt_stack(stack, stack_top);
+                                if (stack_heap) free(stack);
+                                if (slots_heap) free(slots);
+                                return VLC_MATCH_ERROR;
+                            }
+                            memcpy(snap, slots, ovector_size * sizeof(int));
+                        }
+                        stack[stack_top++] = (vlc_bt_frame_t){ .pc = pc + 1, .sp = bsp, .saved_slots = snap };
+                    }
+                }
+                pc++;
+                break;
+            }
+
+            case VLC_OP_CLASS_REPEAT: {
+                if (in->class_id >= prog->classes_len) goto backtrack;
+                const vlc_char_class_t *cc = &prog->classes[in->class_id];
+                size_t start_sp = sp;
+                size_t min_r = (size_t)(in->slot >> 16);
+                size_t max_r = (size_t)(in->slot & 0xFFFFu);
+                size_t limit = (subject_len - sp < max_r) ? (sp + (subject_len - sp)) : (sp + max_r);
+                while (sp < limit && class_matches_byte(cc, subject[sp])) sp++;
+                if (sp - start_sp < min_r) goto backtrack;
+                bool at_end = (pc + 2 < prog->code_len &&
+                               prog->code[pc + 1].op == VLC_OP_SAVE &&
+                               prog->code[pc + 1].slot == 1 &&
+                               prog->code[pc + 2].op == VLC_OP_MATCH);
+                if (!at_end && sp > start_sp + min_r) {
+                    for (size_t bsp = start_sp + min_r; bsp < sp; bsp++) {
+                        if (stack_top == stack_cap) {
+                            size_t new_cap = stack_cap * 2;
+                            vlc_bt_frame_t *tmp = stack_heap
+                                ? realloc(stack, new_cap * sizeof(vlc_bt_frame_t))
+                                : malloc(new_cap * sizeof(vlc_bt_frame_t));
+                            if (!tmp) {
+                                free_bt_stack(stack, stack_top);
+                                if (stack_heap) free(stack);
+                                if (slots_heap) free(slots);
+                                return VLC_MATCH_ERROR;
+                            }
+                            if (!stack_heap) { memcpy(tmp, stack, stack_top * sizeof(vlc_bt_frame_t)); stack_heap = true; }
+                            stack = tmp; stack_cap = new_cap;
+                        }
+                        int *snap = NULL;
+                        if (need_slot_snap) {
+                            snap = malloc(slot_count * sizeof(int));
+                            if (!snap) {
+                                free_bt_stack(stack, stack_top);
+                                if (stack_heap) free(stack);
+                                if (slots_heap) free(slots);
+                                return VLC_MATCH_ERROR;
+                            }
+                            memcpy(snap, slots, ovector_size * sizeof(int));
+                        }
+                        stack[stack_top++] = (vlc_bt_frame_t){ .pc = pc + 1, .sp = bsp, .saved_slots = snap };
+                    }
+                }
+                pc++;
+                break;
+            }
+
             case VLC_OP_JUMP:
                 pc = (size_t)in->target;
                 break;
