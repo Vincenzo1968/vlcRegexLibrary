@@ -361,6 +361,51 @@ int vlc_vm_exec(const vlc_bytecode_prog_t *prog,
                                       start_offset, ovector, ovector_size);
     }
 
+    /* Fast-path diretto per pattern a singolo atomo ripetuto: SAVE 0 -> CHAR_PLUS|CLASS_PLUS -> SAVE 1 -> MATCH */
+    if (prog->code_len == 4 &&
+        prog->code[0].op == VLC_OP_SAVE && prog->code[0].slot == 0 &&
+        prog->code[2].op == VLC_OP_SAVE && prog->code[2].slot == 1 &&
+        prog->code[3].op == VLC_OP_MATCH) {
+        const vlc_insn_t *in = &prog->code[1];
+        size_t min_r = (size_t)in->slot;
+        if (in->op == VLC_OP_CHAR_PLUS) {
+            uint8_t ch = in->ch;
+            size_t pos = start_offset;
+            while (pos < subject_len) {
+                const uint8_t *hit = memchr(subject + pos, (int)ch, subject_len - pos);
+                if (!hit) return VLC_MATCH_NOMATCH;
+                size_t s0 = (size_t)(hit - subject);
+                size_t s1 = s0 + 1;
+                while (s1 < subject_len && subject[s1] == ch) s1++;
+                if (s1 - s0 >= min_r) {
+                    if (ovector_size > 0) ovector[0] = (int)s0;
+                    if (ovector_size > 1) ovector[1] = (int)s1;
+                    for (size_t k = 2; k < ovector_size; k++) ovector[k] = -1;
+                    return VLC_MATCH_OK;
+                }
+                pos = s1;
+            }
+            return VLC_MATCH_NOMATCH;
+        } else if (in->op == VLC_OP_CLASS_PLUS && in->class_id < prog->classes_len) {
+            const vlc_char_class_t *cc = &prog->classes[in->class_id];
+            size_t pos = start_offset;
+            while (pos < subject_len) {
+                while (pos < subject_len && !class_matches_byte(cc, subject[pos])) pos++;
+                if (pos >= subject_len) return VLC_MATCH_NOMATCH;
+                size_t s0 = pos;
+                pos++;
+                while (pos < subject_len && class_matches_byte(cc, subject[pos])) pos++;
+                if (pos - s0 >= min_r) {
+                    if (ovector_size > 0) ovector[0] = (int)s0;
+                    if (ovector_size > 1) ovector[1] = (int)pos;
+                    for (size_t k = 2; k < ovector_size; k++) ovector[k] = -1;
+                    return VLC_MATCH_OK;
+                }
+            }
+            return VLC_MATCH_NOMATCH;
+        }
+    }
+
     size_t pos = start_offset;
     while (pos <= subject_len) {
         if (prog->has_literal_prefix && prog->literal_prefix_len > 0 && pos < subject_len) {
