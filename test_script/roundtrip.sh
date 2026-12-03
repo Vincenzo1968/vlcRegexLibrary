@@ -63,6 +63,13 @@ regexes=(
   'a\K' '\Kb' '\K' '\K\K' 'a\Kb\Kc' '(a\Kb|c)' '(?:\K)+' 'a\K|b\K'
   'a{x}' 'a{' 'a{1' 'a{1,2' 'a{}' '{' '{{name}}' '${var}' 'x{,3}' 'a{2}b{' '\p{^L}{' '[{]'
   'à' 'à+' '[àè]' '[à-è]' 'perché'
+  ''
+  '\p{Any}' '\P{Any}' '\p{^Any}' '\p{Xan}' '\P{Xan}' '\p{Xps}' '\p{Xsp}' '\p{Xuc}' '\p{Xwd}' '\p{Lc}' '[\p{Xan}\p{Xwd}]'
+  '\Qab\' '\Q\' '\Q\\E' '\Q[a-z]\E' '\Q\E'
+  '\C' '\C+' 'a\Cb'
+  'a{65535}' 'a{0,65535}' 'a{65535,}' 'a{,65535}'
+  '\10(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)'
+  '(?:\b)+' '(?=a)\K' '(?(?=a)\K|b)'
 )
 
 # Casi in cui ittore restituisce una forma diversa ma equivalente
@@ -115,6 +122,14 @@ atteso() {
     'x{,3}')                         printf '%s' 'x{0,3}' ;;
     'a{2}b{')                        printf '%s' 'a{2}b\{' ;;
     '\p{^L}{')                       printf '%s' '\P{L}\{' ;;
+    '\p{^Any}')                      printf '%s' '\P{Any}' ;;
+    'a{,65535}')                     printf '%s' 'a{0,65535}' ;;
+    '\p{Lc}')                        printf '%s' '\p{L&}' ;;
+    '\Qab\')                         printf '%s' 'ab\\' ;;
+    '\Q\')                           printf '%s' '\\' ;;
+    '\Q\\E')                         printf '%s' '\\' ;;
+    '\Q[a-z]\E')                     printf '%s' '\[a-z\]' ;;
+    '\Q\E')                          printf '%s' '' ;;
     *)                              printf '%s' "$1" ;;
   esac
 }

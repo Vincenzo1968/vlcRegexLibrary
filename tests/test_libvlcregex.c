@@ -63,6 +63,56 @@ int main(void)
     vlcregex_ast_free(&res);
     assert(vlcregex_parse("\\1012", 5, &res, &err) == 0);
 
+    /* 9. Patch 5: special PCRE2 Unicode properties */
+    assert(vlcregex_parse("\\p{Any}", 7, &res, &err) == 1);
+    assert(res.root->type1 == AST_UNICODE_PROP && res.root->u.con.value.iVal == UPROP_Any);
+    vlcregex_ast_free(&res);
+    assert(vlcregex_parse("\\P{Any}", 7, &res, &err) == 1);
+    assert(res.root->type1 == AST_UNICODE_PROP && res.root->u.con.value.iVal == -UPROP_Any);
+    vlcregex_ast_free(&res);
+    assert(vlcregex_parse("\\p{Xan}\\p{Xps}\\p{Xsp}\\p{Xuc}\\p{Xwd}\\p{Lc}", 41, &res, &err) == 1);
+    vlcregex_ast_free(&res);
+
+    /* 10. Patch 6: \Q...\E unclosed and trailing backslash inside \Q */
+    assert(vlcregex_parse("\\Qab\\", 5, &res, &err) == 1);
+    vlcregex_ast_free(&res);
+    assert(vlcregex_parse("\\Qa\nb\\E", 7, &res, &err) == 1);
+    vlcregex_ast_free(&res);
+    assert(vlcregex_parse("\\Q\\\\E", 5, &res, &err) == 1);
+    vlcregex_ast_free(&res);
+    assert(vlcregex_parse("\\Qab\\E\\", 7, &res, &err) == 0);
+    assert(err.hasError == 1);
+
+    /* 11. Patch 7: empty pattern, \C, 65535 limit, \K in lookaround, assertions, \10(a)...(j) */
+    assert(vlcregex_parse("", 0, &res, &err) == 1);
+    assert(res.root != NULL && res.root->type1 == AST_EMPTY);
+    vlcregex_ast_free(&res);
+
+    assert(vlcregex_parse("\\C", 2, &res, &err) == 1);
+    assert(res.root->type1 == AST_CODE_UNIT);
+    vlcregex_ast_free(&res);
+    assert(vlcregex_parse("\\C+", 3, &res, &err) == 1);
+    vlcregex_ast_free(&res);
+    assert(vlcregex_parse("[\\C]", 4, &res, &err) == 0);
+
+    assert(vlcregex_parse("a{65535}", 8, &res, &err) == 1);
+    vlcregex_ast_free(&res);
+    assert(vlcregex_parse("a{65536}", 8, &res, &err) == 0);
+    assert(vlcregex_parse("a{1,65536}", 10, &res, &err) == 0);
+
+    assert(vlcregex_parse("(?=\\K)", 6, &res, &err) == 0);
+    assert(vlcregex_parse("(?(?=\\K)a|b)", 12, &res, &err) == 0);
+    assert(vlcregex_parse("(?=a)\\K", 7, &res, &err) == 1);
+    vlcregex_ast_free(&res);
+
+    assert(vlcregex_parse("\\b+", 3, &res, &err) == 0);
+    assert(vlcregex_parse("\\B*", 3, &res, &err) == 0);
+    assert(vlcregex_parse("(?:\\b)+", 7, &res, &err) == 1);
+    vlcregex_ast_free(&res);
+
+    assert(vlcregex_parse("\\10(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)", 33, &res, &err) == 1);
+    vlcregex_ast_free(&res);
+
     printf("test_libvlcregex OK\n");
     return 0;
 }

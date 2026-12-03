@@ -126,6 +126,13 @@ valid_regexes=(
   '(?=a)+' '(?=a)*' '(?!a)?' '(?=a){2}' '(?<=a)?' '(?<!a){2,3}' '(?=a)+?b' '(?!a)*+b' '(?=a)?(?=b)' 'a(?=b)+c' '(?:(?=a))+'
   'a\K' '\Kb' '\K' '\K\K' 'a\Kb\Kc' '(a\Kb|c)' '(?:\K)+' 'a\K|b\K'
   'a{x}' 'a{' 'a{1' 'a{1,2' 'a{}' '{' '{{name}}' '${var}' 'x{,3}' 'a{2}b{' '[{]'
+  ''
+  '\p{Any}' '\P{Any}' '\p{^Any}' '\p{Xan}' '\P{Xan}' '\p{Xps}' '\p{Xsp}' '\p{Xuc}' '\p{Xwd}' '\p{Lc}' '[\p{Xan}\p{Xwd}]'
+  '\Qab\' '\Q\' '\Q\\E' '\Q[a-z]\E' '\Q\E'
+  '\C' '\C+' 'a\Cb'
+  'a{65535}' 'a{0,65535}' 'a{65535,}' 'a{,65535}'
+  '\10(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)'
+  '(?:\b)+' '(?=a)\K' '(?(?=a)\K|b)'
 )
 
 echo "=== 0. INSTALLED C LIBRARY CHECK (/usr/local/lib & /usr/local/include) ==="
@@ -255,7 +262,6 @@ run_vg "ittore file >4KB con errore senza newline" 0 "$ITTORE" "$tmpdir/big_err.
 echo
 echo "=== 4. TEST NEGATIVI (GESTIONE ERRORI SENZA LEAK) ==="
 invalid_regexes=(
-  ''
   'a\K+' '\K*' '\K?' '\108' '\1012' '\18' '\1' '\8'
   'a\'
   '('
@@ -275,7 +281,7 @@ invalid_regexes=(
   '[\x7e-\x20]' '[\u005a-\u0041]' '[\015-\012]' '[\x41-0]'
   '\k<inesistente>' '(?P=inesistente)' '(?z)a'
   '(*INVALID)'
-  '\g0' '(a)\g{-2}' '\g{-1}(a)' '\g{+1}' '(a)\g+1' '\2(a)' '\10(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)' '\k<n>(?<m>a)' '(?<m>a)\k<m>\k<n>' '(a(?<n>b)\3)'
+  '\g0' '(a)\g{-2}' '\g{-1}(a)' '\g{+1}' '(a)\g+1' '\2(a)' '\k<n>(?<m>a)' '(?<m>a)\k<m>\k<n>' '(a(?<n>b)\3)'
   '(*MARK)' '(*MARK:)' '(*:)' '(*BOH:x)' '(*SKIP:x' '\3(a)(b)|['
   '\G' '\c' '[\A]' '[\R]' '[\N]' '[\h-a]' '[a-\V]' '\o{}' '\o{8}' '\o{7777777}' '\N{U+110000}' '\p{^}' 'a(?#x' '(?#' 'a{2147483648}' 'a{1,99999999999999999999}' '\99999999999' '(?99999999999)'
   '(a|[z-a])'
@@ -286,6 +292,11 @@ invalid_regexes=(
   '(?<m>b)(?<m>b)' '(?J)(?<m>a)(?-J)(?<m>b)' '(?:(?J)(?<m>a))(?<m>b)' '(?J:(?<m>a))(?<m>b)'
   '(?|(?<a>x)|(?<b>y))' '(?J)(?|(?<a>x)|(?<b>y))' '(?|(a)|(b))\2' '(?|(?<a>x)|(?<a>y)(?<a>z))' '(?|(?<m>a)|(b))(?<m>c)'
   '[\d-a]' '[a-\w]' '[\s-z]' '(?(DEFINE)a|b)' '(?(-1)a)(x)' '(?(+2)a)(x)'
+  '\Qab\E\' '\Q\\E\' '\\Qab\'
+  'a{65536}' 'a{1,65536}' 'a{65536,}' 'a{,65536}'
+  '(?=\K)' '(?!a\K)' '(?<=\K)' '(?<!a\K)' '(?=(a\K))' '(?(?=\K)a|b)'
+  '\b+' '\b*' '\b?' '\b{2}' '\B+' '\B*' '\B?' '\B{1,2}' '\<+' '\>*'
+  '[\C]'
 )
 
 for r in "${invalid_regexes[@]}"; do

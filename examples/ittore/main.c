@@ -154,6 +154,24 @@ void printUnicodeProperties(int prop, int pos)
 		case UPROP_Unassigned:
 			fprintf(stdout, "%sCn}", szNeg);
 			break;
+		case UPROP_Any:
+			fprintf(stdout, "%sAny}", szNeg);
+			break;
+		case UPROP_Xan:
+			fprintf(stdout, "%sXan}", szNeg);
+			break;
+		case UPROP_Xps:
+			fprintf(stdout, "%sXps}", szNeg);
+			break;
+		case UPROP_Xsp:
+			fprintf(stdout, "%sXsp}", szNeg);
+			break;
+		case UPROP_Xuc:
+			fprintf(stdout, "%sXuc}", szNeg);
+			break;
+		case UPROP_Xwd:
+			fprintf(stdout, "%sXwd}", szNeg);
+			break;
 	}
 }
 
@@ -323,6 +341,10 @@ void translate(nodeType *pTree, TranslateParams *pParams)
 		else if ( pTree->type1 == AST_UNICODE_ANY )
 		{
 			emit_str(pParams, "\\X");
+		}
+		else if ( pTree->type1 == AST_CODE_UNIT )
+		{
+			emit_str(pParams, "\\C");
 		}
 		else if ( pTree->type1 == AST_UNICODE_SCRIPT )
 		{
@@ -845,6 +867,7 @@ int main ( int argc, char * argv[] )
 	lexParam.flagsCap = 0;
 	lexParam.groupNames = NULL;
 	lexParam.groupNamesCap = 0;
+	lexParam.lookaroundDepth = 0;
 	arenaInit(&lexParam.arena, 4096);
 	
 	if ( argc != 2 )

@@ -226,6 +226,7 @@ static int parse_number(const char *s, int *pValue)
 "paragrafo"				{return T_KW_PARAGRAFO;}
 "parentesi"				{return T_KW_PARENTESI;}
 "pedice"				{return T_KW_PEDICE;}
+"perl"					{return T_KW_PERL;}
 "preceduto"				{return T_KW_PRECEDUTO;}
 "privato"				{return T_KW_PRIVATO;}
 "point"					{return T_KW_POINT;}
@@ -235,6 +236,7 @@ static int parse_number(const char *s, int *pValue)
 "possessivo"			{return T_KW_POSSESSIVO;}
 "qualunque"				{return T_KW_QUALUNQUE;}
 "qualsiasi"				{return T_KW_QUALSIASI;}
+"rappresentabile"		{return T_KW_RAPPRESENTABILE;}
 "racchiude"				{return T_KW_RACCHIUDE;}
 "restituito"			{return T_KW_RESTITUITO;}
 "riferimento"			{return T_KW_RIFERIMENTO;}
@@ -250,6 +252,7 @@ static int parse_number(const char *s, int *pValue)
 "simbolo"				{return T_KW_SIMBOLO;}
 "simboli"				{return T_KW_SIMBOLI;}
 "simile"				{return T_KW_SIMILE;}
+"singola"				{return T_KW_SINGOLA;}
 "sottolineatura"		{return T_KW_SOTTOLINEATURA;}
 "stampabile"			{return T_KW_STAMPABILE;}
 "spazio"				{return T_KW_SPAZIO;}
@@ -266,6 +269,8 @@ static int parse_number(const char *s, int *pValue)
 "trattino"				{return T_KW_TRATTINO;}
 "ulteriore"				{return T_KW_ULTERIORE;}
 "unicode"				{return T_KW_UNICODE;}
+"unità"					{return T_KW_UNITA;}
+"universale"			{return T_KW_UNIVERSALE;}
 "usato"					{return T_KW_USATO;}
 "uso"					{return T_KW_USO;}
 "utf16"					{return T_KW_UTF16;}

@@ -62,7 +62,13 @@ typedef enum _UnicodePropertiesType
 	UPROP_Format,
 	UPROP_Private_Use,
 	UPROP_Surrogate,
-	UPROP_Unassigned
+	UPROP_Unassigned,
+	UPROP_Any,
+	UPROP_Xan,
+	UPROP_Xps,
+	UPROP_Xsp,
+	UPROP_Xuc,
+	UPROP_Xwd
 } UnicodePropertiesType;
 
 typedef enum _UnicodeScriptsType

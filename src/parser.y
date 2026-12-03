@@ -297,6 +297,47 @@ static char *normalize_backtrack_verb(const char *s)
 		sprintf(result, "%s%s%s", verb, name[0] ? ":" : "", name);
 	return result;
 }
+
+static nodeType *make_reprange(void *scanner, nodeType **pTree, char const *szInput, int *countGroups,
+                               int kind, int minVal, YYLTYPE *minLoc,
+                               int maxVal, YYLTYPE *maxLoc, nodeType *atom)
+{
+	MyLexParam *pParam = yyget_extra(scanner);
+	Valore val1, val2;
+	nodeType *p1, *p2;
+
+	if ( minVal < 0 || minVal > 65535 )
+	{
+		char szError[1024];
+		snprintf(szError, sizeof(szError), "repetition bound %d exceeds maximum of 65535.\n", minVal);
+		yyerror(minLoc, scanner, pTree, szInput, countGroups, szError);
+		return NULL;
+	}
+	if ( maxVal >= 0 && maxVal > 65535 )
+	{
+		char szError[1024];
+		snprintf(szError, sizeof(szError), "repetition bound %d exceeds maximum of 65535.\n", maxVal);
+		yyerror(maxLoc, scanner, pTree, szInput, countGroups, szError);
+		return NULL;
+	}
+	if ( maxVal >= 0 && minVal > maxVal )
+	{
+		char szError[1024];
+		snprintf(szError, sizeof(szError), "inverted repetition bounds: %d > %d.\n", minVal, maxVal);
+		yyerror(maxLoc, scanner, pTree, szInput, countGroups, szError);
+		return NULL;
+	}
+	val1.iVal = minVal;
+	val2.iVal = maxVal;
+	p1 = con(&pParam->arena, AST_INTEGER, val1);
+	p2 = con(&pParam->arena, AST_INTEGER, val2);
+	if ( !p1 || !p2 )
+	{
+		yyerror(minLoc, scanner, pTree, szInput, countGroups, "out of memory.\n");
+		return NULL;
+	}
+	return opr(&pParam->arena, kind, 3, p1, p2, atom);
+}
 %}
 
 %union {
@@ -333,7 +374,8 @@ static char *normalize_backtrack_verb(const char *s)
 %token <strValue> T_NAMED_RECURSE T_OPEN_COND_NAME T_OPEN_COND_QUOTED_NAME T_OPEN_COND_NAMED_RECURSE T_BACKTRACK_VERB
 %token <cValue> T_ESCAPE_UNKNOWN
 %token <iValue> T_G_BACKREF T_REL_BACKREF
-%token T_NUMBER_TOO_BIG T_COMMENT_UNTERMINATED T_NEWLINE_SEQ T_NON_NEWLINE
+%token <cValue> T_ASSERT_SPECIAL
+%token T_NUMBER_TOO_BIG T_COMMENT_UNTERMINATED T_NEWLINE_SEQ T_NON_NEWLINE T_CODE_UNIT
 
 %type <nPtr> conditional cond_head
 
@@ -438,9 +480,23 @@ inline_flags:
 anchor:
 				T_KAPPA
 				{
+					MyLexParam *pParam = yyget_extra(scanner);
 					Valore val;
+					if ( pParam->lookaroundDepth > 0 )
+					{
+						yyerror(&@1, scanner, pTree, szInput, countGroups,
+						        "\\K is not allowed inside a lookaround assertion.\n");
+						$$ = NULL;
+						YYABORT;
+					}
 					val.iVal = 0;
-					$$ = con(&yyget_extra(scanner)->arena, AST_KAPPA, val);
+					$$ = con(&pParam->arena, AST_KAPPA, val);
+				}
+				| T_ASSERT_SPECIAL
+				{
+					Valore val;
+					val.cVal = $1;
+					$$ = con(&yyget_extra(scanner)->arena, AST_SPECIALCHAR, val);
 				}
 				| T_BOL
 				{
@@ -478,9 +534,11 @@ lookaround:		T_OPEN_POSITIVE_LOOKAHEAD
 				{
 					if ( !push_frame(yyget_extra(scanner), 0, 0) )
 					{ yyerror(&@1, scanner, pTree, szInput, countGroups, "out of memory.\n"); YYABORT; }
+					yyget_extra(scanner)->lookaroundDepth++;
 				}
 				re T_RPAREN
 				{
+					yyget_extra(scanner)->lookaroundDepth--;
 					pop_frame(yyget_extra(scanner), countGroups);
 					$$ = opr(&yyget_extra(scanner)->arena, AST_POSITIVE_LOOKAHEAD, 1, $3);
 				}
@@ -488,9 +546,11 @@ lookaround:		T_OPEN_POSITIVE_LOOKAHEAD
 				{
 					if ( !push_frame(yyget_extra(scanner), 0, 0) )
 					{ yyerror(&@1, scanner, pTree, szInput, countGroups, "out of memory.\n"); YYABORT; }
+					yyget_extra(scanner)->lookaroundDepth++;
 				}
 				re T_RPAREN
 				{
+					yyget_extra(scanner)->lookaroundDepth--;
 					pop_frame(yyget_extra(scanner), countGroups);
 					$$ = opr(&yyget_extra(scanner)->arena, AST_NEGATIVE_LOOKAHEAD, 1, $3);
 				}
@@ -498,9 +558,11 @@ lookaround:		T_OPEN_POSITIVE_LOOKAHEAD
 				{
 					if ( !push_frame(yyget_extra(scanner), 0, 0) )
 					{ yyerror(&@1, scanner, pTree, szInput, countGroups, "out of memory.\n"); YYABORT; }
+					yyget_extra(scanner)->lookaroundDepth++;
 				}
 				re T_RPAREN
 				{
+					yyget_extra(scanner)->lookaroundDepth--;
 					pop_frame(yyget_extra(scanner), countGroups);
 					$$ = opr(&yyget_extra(scanner)->arena, AST_POSITIVE_LOOKBEHIND, 1, $3);
 				}
@@ -508,9 +570,11 @@ lookaround:		T_OPEN_POSITIVE_LOOKAHEAD
 				{
 					if ( !push_frame(yyget_extra(scanner), 0, 0) )
 					{ yyerror(&@1, scanner, pTree, szInput, countGroups, "out of memory.\n"); YYABORT; }
+					yyget_extra(scanner)->lookaroundDepth++;
 				}
 				re T_RPAREN
 				{
+					yyget_extra(scanner)->lookaroundDepth--;
 					pop_frame(yyget_extra(scanner), countGroups);
 					$$ = opr(&yyget_extra(scanner)->arena, AST_NEGATIVE_LOOKBEHIND, 1, $3);
 				}
@@ -546,144 +610,63 @@ question:
 reprange:
 				elementary_re T_LBRACE T_INTEGER T_COMMA T_INTEGER T_RBRACE
 				{
-					Valore val1, val2;
-					nodeType *p1, *p2;
-					if ( $3 > $5 )
-					{
-						char szError[1024];
-						snprintf(szError, sizeof(szError), "inverted repetition bounds: %d > %d.\n", $3, $5);
-						yyerror(&@5, scanner, pTree, szInput, countGroups, szError);
-						YYABORT;
-					}
-					val1.iVal = $3;
-					val2.iVal = $5;
-					p1 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val1);
-					p2 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val2);
-					$$ = opr(&yyget_extra(scanner)->arena, AST_REPRANGE, 3, p1, p2, $1);
+					$$ = make_reprange(scanner, pTree, szInput, countGroups, AST_REPRANGE, $3, &@3, $5, &@5, $1);
+					if ( !$$ ) YYABORT;
 				}
 				| elementary_re T_LBRACE T_INTEGER T_COMMA T_INTEGER T_RBRACE T_QUESTION
 				{
-					Valore val1, val2;
-					nodeType *p1, *p2;
-					if ( $3 > $5 )
-					{
-						char szError[1024];
-						snprintf(szError, sizeof(szError), "inverted repetition bounds: %d > %d.\n", $3, $5);
-						yyerror(&@5, scanner, pTree, szInput, countGroups, szError);
-						YYABORT;
-					}
-					val1.iVal = $3;
-					val2.iVal = $5;
-					p1 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val1);
-					p2 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val2);
-					$$ = opr(&yyget_extra(scanner)->arena, AST_LAZY_REPRANGE, 3, p1, p2, $1);
+					$$ = make_reprange(scanner, pTree, szInput, countGroups, AST_LAZY_REPRANGE, $3, &@3, $5, &@5, $1);
+					if ( !$$ ) YYABORT;
 				}
 				| elementary_re T_LBRACE T_INTEGER T_COMMA T_INTEGER T_RBRACE T_PLUS
 				{
-					Valore val1, val2;
-					nodeType *p1, *p2;
-					if ( $3 > $5 )
-					{
-						char szError[1024];
-						snprintf(szError, sizeof(szError), "inverted repetition bounds: %d > %d.\n", $3, $5);
-						yyerror(&@5, scanner, pTree, szInput, countGroups, szError);
-						YYABORT;
-					}
-					val1.iVal = $3;
-					val2.iVal = $5;
-					p1 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val1);
-					p2 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val2);
-					$$ = opr(&yyget_extra(scanner)->arena, AST_POSSESSIVE_REPRANGE, 3, p1, p2, $1);
+					$$ = make_reprange(scanner, pTree, szInput, countGroups, AST_POSSESSIVE_REPRANGE, $3, &@3, $5, &@5, $1);
+					if ( !$$ ) YYABORT;
 				}
 				| elementary_re T_LBRACE T_INTEGER T_RBRACE
 				{
-					Valore val1, val2;
-					nodeType *p1, *p2;
-					val1.iVal = $3;
-					val2.iVal = $3;
-					p1 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val1);
-					p2 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val2);
-					$$ = opr(&yyget_extra(scanner)->arena, AST_REPRANGE, 3, p1, p2, $1);
+					$$ = make_reprange(scanner, pTree, szInput, countGroups, AST_REPRANGE, $3, &@3, $3, &@3, $1);
+					if ( !$$ ) YYABORT;
 				}
 				| elementary_re T_LBRACE T_INTEGER T_RBRACE T_QUESTION
 				{
-					Valore val1, val2;
-					nodeType *p1, *p2;
-					val1.iVal = $3;
-					val2.iVal = $3;
-					p1 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val1);
-					p2 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val2);
-					$$ = opr(&yyget_extra(scanner)->arena, AST_LAZY_REPRANGE, 3, p1, p2, $1);
+					$$ = make_reprange(scanner, pTree, szInput, countGroups, AST_LAZY_REPRANGE, $3, &@3, $3, &@3, $1);
+					if ( !$$ ) YYABORT;
 				}
 				| elementary_re T_LBRACE T_INTEGER T_RBRACE T_PLUS
 				{
-					Valore val1, val2;
-					nodeType *p1, *p2;
-					val1.iVal = $3;
-					val2.iVal = $3;
-					p1 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val1);
-					p2 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val2);
-					$$ = opr(&yyget_extra(scanner)->arena, AST_POSSESSIVE_REPRANGE, 3, p1, p2, $1);
+					$$ = make_reprange(scanner, pTree, szInput, countGroups, AST_POSSESSIVE_REPRANGE, $3, &@3, $3, &@3, $1);
+					if ( !$$ ) YYABORT;
 				}
 				| elementary_re T_LBRACE T_COMMA T_INTEGER T_RBRACE
 				{
-					Valore val1, val2;
-					nodeType *p1, *p2;
-					val1.iVal = 0;
-					val2.iVal = $4;
-					p1 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val1);
-					p2 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val2);
-					$$ = opr(&yyget_extra(scanner)->arena, AST_REPRANGE, 3, p1, p2, $1);
+					$$ = make_reprange(scanner, pTree, szInput, countGroups, AST_REPRANGE, 0, &@4, $4, &@4, $1);
+					if ( !$$ ) YYABORT;
 				}
 				| elementary_re T_LBRACE T_COMMA T_INTEGER T_RBRACE T_QUESTION
 				{
-					Valore val1, val2;
-					nodeType *p1, *p2;
-					val1.iVal = 0;
-					val2.iVal = $4;
-					p1 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val1);
-					p2 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val2);
-					$$ = opr(&yyget_extra(scanner)->arena, AST_LAZY_REPRANGE, 3, p1, p2, $1);
+					$$ = make_reprange(scanner, pTree, szInput, countGroups, AST_LAZY_REPRANGE, 0, &@4, $4, &@4, $1);
+					if ( !$$ ) YYABORT;
 				}
 				| elementary_re T_LBRACE T_COMMA T_INTEGER T_RBRACE T_PLUS
 				{
-					Valore val1, val2;
-					nodeType *p1, *p2;
-					val1.iVal = 0;
-					val2.iVal = $4;
-					p1 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val1);
-					p2 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val2);
-					$$ = opr(&yyget_extra(scanner)->arena, AST_POSSESSIVE_REPRANGE, 3, p1, p2, $1);
+					$$ = make_reprange(scanner, pTree, szInput, countGroups, AST_POSSESSIVE_REPRANGE, 0, &@4, $4, &@4, $1);
+					if ( !$$ ) YYABORT;
 				}
 				| elementary_re T_LBRACE T_INTEGER T_COMMA T_RBRACE
 				{
-					Valore val1, val2;
-					nodeType *p1, *p2;
-					val1.iVal = $3;
-					val2.iVal = -1;	/* senza limite */
-					p1 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val1);
-					p2 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val2);
-					$$ = opr(&yyget_extra(scanner)->arena, AST_REPRANGE, 3, p1, p2, $1);
+					$$ = make_reprange(scanner, pTree, szInput, countGroups, AST_REPRANGE, $3, &@3, -1, &@3, $1);
+					if ( !$$ ) YYABORT;
 				}
 				| elementary_re T_LBRACE T_INTEGER T_COMMA T_RBRACE T_QUESTION
 				{
-					Valore val1, val2;
-					nodeType *p1, *p2;
-					val1.iVal = $3;
-					val2.iVal = -1;	/* senza limite */
-					p1 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val1);
-					p2 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val2);
-					$$ = opr(&yyget_extra(scanner)->arena, AST_LAZY_REPRANGE, 3, p1, p2, $1);
+					$$ = make_reprange(scanner, pTree, szInput, countGroups, AST_LAZY_REPRANGE, $3, &@3, -1, &@3, $1);
+					if ( !$$ ) YYABORT;
 				}
 				| elementary_re T_LBRACE T_INTEGER T_COMMA T_RBRACE T_PLUS
 				{
-					Valore val1, val2;
-					nodeType *p1, *p2;
-					val1.iVal = $3;
-					val2.iVal = -1;	/* senza limite */
-					p1 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val1);
-					p2 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val2);
-					$$ = opr(&yyget_extra(scanner)->arena, AST_POSSESSIVE_REPRANGE, 3, p1, p2, $1);
+					$$ = make_reprange(scanner, pTree, szInput, countGroups, AST_POSSESSIVE_REPRANGE, $3, &@3, -1, &@3, $1);
+					if ( !$$ ) YYABORT;
 				}
 				;				
 					
@@ -746,6 +729,12 @@ elementary_re:
 					Valore val;
 					val.cVal = 'N';
 					$$ = con(&yyget_extra(scanner)->arena, AST_NON_NEWLINE, val);
+				}
+				| T_CODE_UNIT
+				{
+					Valore val;
+					val.cVal = 'C';
+					$$ = con(&yyget_extra(scanner)->arena, AST_CODE_UNIT, val);
 				}
 				| T_NAMED_RECURSE
 				{
@@ -1277,36 +1266,44 @@ cond_head:
 				{
 					if ( !push_frame(yyget_extra(scanner), 0, 0) )
 					{ yyerror(&@1, scanner, pTree, szInput, countGroups, "out of memory.\n"); YYABORT; }
+					yyget_extra(scanner)->lookaroundDepth++;
 				}
 				re T_RPAREN
 				{
+					yyget_extra(scanner)->lookaroundDepth--;
 					$$ = opr(&yyget_extra(scanner)->arena, AST_POSITIVE_LOOKAHEAD, 1, $3);
 				}
 				| T_OPEN_COND_NEG_LA
 				{
 					if ( !push_frame(yyget_extra(scanner), 0, 0) )
 					{ yyerror(&@1, scanner, pTree, szInput, countGroups, "out of memory.\n"); YYABORT; }
+					yyget_extra(scanner)->lookaroundDepth++;
 				}
 				re T_RPAREN
 				{
+					yyget_extra(scanner)->lookaroundDepth--;
 					$$ = opr(&yyget_extra(scanner)->arena, AST_NEGATIVE_LOOKAHEAD, 1, $3);
 				}
 				| T_OPEN_COND_POS_LB
 				{
 					if ( !push_frame(yyget_extra(scanner), 0, 0) )
 					{ yyerror(&@1, scanner, pTree, szInput, countGroups, "out of memory.\n"); YYABORT; }
+					yyget_extra(scanner)->lookaroundDepth++;
 				}
 				re T_RPAREN
 				{
+					yyget_extra(scanner)->lookaroundDepth--;
 					$$ = opr(&yyget_extra(scanner)->arena, AST_POSITIVE_LOOKBEHIND, 1, $3);
 				}
 				| T_OPEN_COND_NEG_LB
 				{
 					if ( !push_frame(yyget_extra(scanner), 0, 0) )
 					{ yyerror(&@1, scanner, pTree, szInput, countGroups, "out of memory.\n"); YYABORT; }
+					yyget_extra(scanner)->lookaroundDepth++;
 				}
 				re T_RPAREN
 				{
+					yyget_extra(scanner)->lookaroundDepth--;
 					$$ = opr(&yyget_extra(scanner)->arena, AST_NEGATIVE_LOOKBEHIND, 1, $3);
 				}
 				;

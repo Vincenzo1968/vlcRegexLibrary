@@ -32,8 +32,9 @@ int yyparse(void *scanner, nodeType **pTree, char const *szInput, int *countGrou
 static int validate_trailing_backslash(const char *s, size_t len, RegexError *err)
 {
 	size_t n = 0;
+	int inQuote = 0;
 
-	if ( !s || len == 0 )
+	if ( !s )
 	{
 		if ( err )
 		{
@@ -41,13 +42,26 @@ static int validate_trailing_backslash(const char *s, size_t len, RegexError *er
 			err->line = 1;
 			err->firstColumn = 0;
 			err->lastColumn = 0;
-			snprintf(err->message, sizeof(err->message), "empty regular expression.");
+			snprintf(err->message, sizeof(err->message), "null regular expression.");
 		}
 		return 0;
 	}
+	if ( len == 0 )
+		return 1;
 
 	while ( n < len )
 	{
+		if ( inQuote )
+		{
+			if ( s[n] == '\\' && n + 1 < len && s[n + 1] == 'E' )
+			{
+				inQuote = 0;
+				n += 2;
+				continue;
+			}
+			n++;
+			continue;
+		}
 		if ( s[n] != '\\' )
 		{
 			n++;
@@ -65,6 +79,12 @@ static int validate_trailing_backslash(const char *s, size_t len, RegexError *er
 				         "Trailing \"backslash\" character at end of pattern");
 			}
 			return 0;
+		}
+		if ( s[n + 1] == 'Q' )
+		{
+			inQuote = 1;
+			n += 2;
+			continue;
 		}
 		n += (s[n + 1] == 'c' && n + 2 < len) ? 3U : 2U;
 	}

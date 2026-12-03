@@ -113,6 +113,7 @@ typedef enum _enumTipo1
     AST_INTEGER,
     AST_ANY,
     AST_UNICODE_ANY,
+    AST_CODE_UNIT,
     AST_BACKREF,
     AST_REL_BACKREF,
     AST_ANCHOR_BEGIN,
@@ -194,6 +195,7 @@ typedef struct _MyLexParam
 {
 	int bFirstClass;
 	int prevState;
+	int lookaroundDepth;
 	HashTable **pHT_NamedGroups;
 	ForwardRefs fwdRefs;
 	int dupNames;

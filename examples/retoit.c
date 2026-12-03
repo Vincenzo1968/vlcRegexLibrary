@@ -151,6 +151,24 @@ void printUnicodeProperties(int prop, int pos)
 		case UPROP_Unassigned:
 			fprintf(stdout, "%squalsiasi code point a cui non è stato assegnato nessun carattere", szNeg);
 			break;
+		case UPROP_Any:
+			fprintf(stdout, "%squalsiasi carattere unicode /*(inclusa nuova linea)*/", szNeg);
+			break;
+		case UPROP_Xan:
+			fprintf(stdout, "%squalsiasi carattere alfanumerico unicode /*(lettere o cifre)*/", szNeg);
+			break;
+		case UPROP_Xps:
+			fprintf(stdout, "%squalsiasi spazio bianco posix unicode", szNeg);
+			break;
+		case UPROP_Xsp:
+			fprintf(stdout, "%squalsiasi spazio bianco perl unicode", szNeg);
+			break;
+		case UPROP_Xuc:
+			fprintf(stdout, "%squalsiasi carattere rappresentabile con nome universale /*(UCN)*/", szNeg);
+			break;
+		case UPROP_Xwd:
+			fprintf(stdout, "%squalsiasi carattere parola perl unicode /*(lettere, cifre, segni di combinazione o connettori)*/", szNeg);
+			break;
 	}
 }
 
@@ -368,6 +386,10 @@ void translate(nodeType *pTree, TranslateParams *pParams)
 		{
 			fprintf(stdout, "qualunque carattere unicode /*(un grafema: il carattere con gli eventuali segni combinati, anche nuova linea)*/");
 		}								
+		else if ( pTree->type1 == AST_CODE_UNIT )
+		{
+			fprintf(stdout, "una singola unità di codice /*(\\C: un byte in UTF-8)*/");
+		}
 		else if ( pTree->type1 == AST_UNICODE_SCRIPT )
 		{
 			fprintf(stdout, "un carattere unicode che appartenga alla lingua %s", pTree->u.con.value.strVal);
@@ -900,12 +922,6 @@ int main ( int argc, char * argv[] )
 	if ( argc != 2 )
 	{
 		fprintf(stderr, "Usage: %s regexp\n", argv[0]);
-		return EXIT_FAILURE;
-	}
-
-	if ( argv[1][0] == '\0' )
-	{
-		fprintf(stderr, "Usage: %s regexp\nRegexp must be a non-empty string.\n", argv[0]);
 		return EXIT_FAILURE;
 	}
 

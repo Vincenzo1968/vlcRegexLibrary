@@ -244,6 +244,47 @@ static char *build_backtrack_verb(const char *verb, const char *name)
 		sprintf(result, "%s%s%s", verb, name ? ":" : "", name ? name : "");
 	return result;
 }
+
+static nodeType *make_reprange(void *scanner, nodeType **pTree, char const *szInput, int *countGroups,
+                               int kind, int minVal, YYLTYPE *minLoc,
+                               int maxVal, YYLTYPE *maxLoc, nodeType *atom)
+{
+	MyLexParam *pParam = yyget_extra(scanner);
+	Valore val1, val2;
+	nodeType *p1, *p2;
+
+	if ( minVal < 0 || minVal > 65535 )
+	{
+		char szError[1024];
+		snprintf(szError, sizeof(szError), "limite di ripetizione %d supera il massimo 65535.\n", minVal);
+		yyerror(minLoc, scanner, pTree, szInput, countGroups, szError);
+		return NULL;
+	}
+	if ( maxVal >= 0 && maxVal > 65535 )
+	{
+		char szError[1024];
+		snprintf(szError, sizeof(szError), "limite di ripetizione %d supera il massimo 65535.\n", maxVal);
+		yyerror(maxLoc, scanner, pTree, szInput, countGroups, szError);
+		return NULL;
+	}
+	if ( maxVal >= 0 && minVal > maxVal )
+	{
+		char szError[1024];
+		snprintf(szError, sizeof(szError), "limiti di ripetizione invertiti: %d > %d.\n", minVal, maxVal);
+		yyerror(maxLoc, scanner, pTree, szInput, countGroups, szError);
+		return NULL;
+	}
+	val1.iVal = minVal;
+	val2.iVal = maxVal;
+	p1 = con(&pParam->arena, AST_INTEGER, val1);
+	p2 = con(&pParam->arena, AST_INTEGER, val2);
+	if ( !p1 || !p2 )
+	{
+		yyerror(minLoc, scanner, pTree, szInput, countGroups, "memoria insufficiente.\n");
+		return NULL;
+	}
+	return opr(&pParam->arena, kind, 3, p1, p2, atom);
+}
 %}
 
 %union {
@@ -277,6 +318,7 @@ static char *build_backtrack_verb(const char *verb, const char *name)
 %token T_KW_VUOTA T_KW_VUOTO T_KW_DELLA T_KW_FINE T_KW_RIFERIMENTO T_KW_OPZIONI
 %token T_KW_ASSOLUTO T_KW_ASSOLUTA T_KW_CATTURANTE T_KW_STRINGA
 %token T_KW_ALLORA T_KW_ALTRIMENTI T_KW_ATOMICO T_KW_NUMERAZIONE T_KW_CONDIVISA T_KW_VERTICALI T_KW_ORIZZONTALE T_KW_ORIZZONTALI T_KW_SEQUENZA T_KW_BACKTRACKING T_KW_CHIAMATA T_KW_CONDIZIONE T_KW_DEFINE T_KW_ESPRESSIONE T_KW_INTERA T_KW_RELATIVO T_KW_RICORSIONE T_KW_SULL T_KW_NOME
+%token T_KW_PERL T_KW_RAPPRESENTABILE T_KW_UNIVERSALE T_KW_SINGOLA T_KW_UNITA
 %token <iValue> T_REL_INTEGER
 
 %token T_LPAREN T_RPAREN T_BEGIN_NEG_SET T_BEGIN_POS_SET T_END_SET T_COMMA T_COLON T_DIV
@@ -521,9 +563,17 @@ inline_flags:
 anchor:
 				T_KW_INIZIO T_KW_DEL T_KW_MATCH T_KW_RESTITUITO
 				{
+					MyLexParam *pParam = yyget_extra(scanner);
 					Valore val;
+					if ( pParam->lookaroundDepth > 0 )
+					{
+						yyerror(&@1, scanner, pTree, szInput, countGroups,
+						        "\\K non ammesso dentro un lookaround.\n");
+						$$ = NULL;
+						YYABORT;
+					}
 					val.iVal = 0;
-					$$ = con(&yyget_extra(scanner)->arena, AST_KAPPA, val);
+					$$ = con(&pParam->arena, AST_KAPPA, val);
 				}
 				| T_KW_INIZIO T_KW_DELLA T_KW_LINEA
 				{
@@ -561,9 +611,11 @@ lookaround:		T_KW_SE T_KW_E T_KW_SOLO T_KW_SE T_KW_SEGUITO T_KW_DA T_LPAREN
 				{
 					if ( !push_frame(yyget_extra(scanner), 0, 0) )
 					{ yyerror(&@7, scanner, pTree, szInput, countGroups, "memoria insufficiente.\n"); YYABORT; }
+					yyget_extra(scanner)->lookaroundDepth++;
 				}
 				re T_RPAREN
 				{
+					yyget_extra(scanner)->lookaroundDepth--;
 					pop_frame(yyget_extra(scanner), countGroups);
 					$$ = opr(&yyget_extra(scanner)->arena, AST_POSITIVE_LOOKAHEAD, 1, $9);
 				}
@@ -571,9 +623,11 @@ lookaround:		T_KW_SE T_KW_E T_KW_SOLO T_KW_SE T_KW_SEGUITO T_KW_DA T_LPAREN
 				{
 					if ( !push_frame(yyget_extra(scanner), 0, 0) )
 					{ yyerror(&@8, scanner, pTree, szInput, countGroups, "memoria insufficiente.\n"); YYABORT; }
+					yyget_extra(scanner)->lookaroundDepth++;
 				}
 				re T_RPAREN
 				{
+					yyget_extra(scanner)->lookaroundDepth--;
 					pop_frame(yyget_extra(scanner), countGroups);
 					$$ = opr(&yyget_extra(scanner)->arena, AST_NEGATIVE_LOOKAHEAD, 1, $10);
 				}
@@ -581,9 +635,11 @@ lookaround:		T_KW_SE T_KW_E T_KW_SOLO T_KW_SE T_KW_SEGUITO T_KW_DA T_LPAREN
 				{
 					if ( !push_frame(yyget_extra(scanner), 0, 0) )
 					{ yyerror(&@7, scanner, pTree, szInput, countGroups, "memoria insufficiente.\n"); YYABORT; }
+					yyget_extra(scanner)->lookaroundDepth++;
 				}
 				re T_RPAREN
 				{
+					yyget_extra(scanner)->lookaroundDepth--;
 					pop_frame(yyget_extra(scanner), countGroups);
 					$$ = opr(&yyget_extra(scanner)->arena, AST_POSITIVE_LOOKBEHIND, 1, $9);
 				}
@@ -591,9 +647,11 @@ lookaround:		T_KW_SE T_KW_E T_KW_SOLO T_KW_SE T_KW_SEGUITO T_KW_DA T_LPAREN
 				{
 					if ( !push_frame(yyget_extra(scanner), 0, 0) )
 					{ yyerror(&@8, scanner, pTree, szInput, countGroups, "memoria insufficiente.\n"); YYABORT; }
+					yyget_extra(scanner)->lookaroundDepth++;
 				}
 				re T_RPAREN
 				{
+					yyget_extra(scanner)->lookaroundDepth--;
 					pop_frame(yyget_extra(scanner), countGroups);
 					$$ = opr(&yyget_extra(scanner)->arena, AST_NEGATIVE_LOOKBEHIND, 1, $10);
 				}
@@ -647,93 +705,48 @@ question:
 reprange:
 				T_INTEGER T_KW_A T_INTEGER T_KW_RIPETIZIONI T_KW_DI elementary_re
 				{
-					Valore val1, val2;
-					nodeType *p1, *p2;
-					val1.iVal = $1;
-					val2.iVal = $3;
-					p1 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val1);
-					p2 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val2);
-					$$ = opr(&yyget_extra(scanner)->arena, AST_REPRANGE, 3, p1, p2, $6);
+					$$ = make_reprange(scanner, pTree, szInput, countGroups, AST_REPRANGE, $1, &@1, $3, &@3, $6);
+					if ( !$$ ) YYABORT;
 				}
 				| T_INTEGER T_KW_A T_INTEGER T_KW_RIPETIZIONI T_KW_DI elementary_re T_KW_RILUTTANTE
 				{
-					Valore val1, val2;
-					nodeType *p1, *p2;
-					val1.iVal = $1;
-					val2.iVal = $3;
-					p1 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val1);
-					p2 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val2);
-					$$ = opr(&yyget_extra(scanner)->arena, AST_LAZY_REPRANGE, 3, p1, p2, $6);
+					$$ = make_reprange(scanner, pTree, szInput, countGroups, AST_LAZY_REPRANGE, $1, &@1, $3, &@3, $6);
+					if ( !$$ ) YYABORT;
 				}
 				| T_INTEGER T_KW_A T_INTEGER T_KW_RIPETIZIONI T_KW_DI elementary_re T_KW_POSSESSIVO
 				{
-					Valore val1, val2;
-					nodeType *p1, *p2;
-					val1.iVal = $1;
-					val2.iVal = $3;
-					p1 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val1);
-					p2 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val2);
-					$$ = opr(&yyget_extra(scanner)->arena, AST_POSSESSIVE_REPRANGE, 3, p1, p2, $6);
+					$$ = make_reprange(scanner, pTree, szInput, countGroups, AST_POSSESSIVE_REPRANGE, $1, &@1, $3, &@3, $6);
+					if ( !$$ ) YYABORT;
 				}
 				| T_INTEGER T_KW_RIPETIZIONI T_KW_DI elementary_re
 				{
-					Valore val1, val2;
-					nodeType *p1, *p2;
-					val1.iVal = $1;
-					val2.iVal = $1;
-					p1 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val1);
-					p2 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val2);
-					$$ = opr(&yyget_extra(scanner)->arena, AST_REPRANGE, 3, p1, p2, $4);
+					$$ = make_reprange(scanner, pTree, szInput, countGroups, AST_REPRANGE, $1, &@1, $1, &@1, $4);
+					if ( !$$ ) YYABORT;
 				}
 				| T_INTEGER T_KW_RIPETIZIONI T_KW_DI elementary_re T_KW_RILUTTANTE
 				{
-					Valore val1, val2;
-					nodeType *p1, *p2;
-					val1.iVal = $1;
-					val2.iVal = $1;
-					p1 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val1);
-					p2 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val2);
-					$$ = opr(&yyget_extra(scanner)->arena, AST_LAZY_REPRANGE, 3, p1, p2, $4);
+					$$ = make_reprange(scanner, pTree, szInput, countGroups, AST_LAZY_REPRANGE, $1, &@1, $1, &@1, $4);
+					if ( !$$ ) YYABORT;
 				}
 				| T_INTEGER T_KW_RIPETIZIONI T_KW_DI elementary_re T_KW_POSSESSIVO
 				{
-					Valore val1, val2;
-					nodeType *p1, *p2;
-					val1.iVal = $1;
-					val2.iVal = $1;
-					p1 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val1);
-					p2 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val2);
-					$$ = opr(&yyget_extra(scanner)->arena, AST_POSSESSIVE_REPRANGE, 3, p1, p2, $4);
+					$$ = make_reprange(scanner, pTree, szInput, countGroups, AST_POSSESSIVE_REPRANGE, $1, &@1, $1, &@1, $4);
+					if ( !$$ ) YYABORT;
 				}
 				| T_KW_ALMENO T_INTEGER T_KW_RIPETIZIONI T_KW_DI elementary_re
 				{
-					Valore val1, val2;
-					nodeType *p1, *p2;
-					val1.iVal = $2;
-					val2.iVal = -1;	/* senza limite */
-					p1 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val1);
-					p2 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val2);
-					$$ = opr(&yyget_extra(scanner)->arena, AST_REPRANGE, 3, p1, p2, $5);
+					$$ = make_reprange(scanner, pTree, szInput, countGroups, AST_REPRANGE, $2, &@2, -1, &@2, $5);
+					if ( !$$ ) YYABORT;
 				}
 				| T_KW_ALMENO T_INTEGER T_KW_RIPETIZIONI T_KW_DI elementary_re T_KW_RILUTTANTE
 				{
-					Valore val1, val2;
-					nodeType *p1, *p2;
-					val1.iVal = $2;
-					val2.iVal = -1;	/* senza limite */
-					p1 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val1);
-					p2 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val2);
-					$$ = opr(&yyget_extra(scanner)->arena, AST_LAZY_REPRANGE, 3, p1, p2, $5);
+					$$ = make_reprange(scanner, pTree, szInput, countGroups, AST_LAZY_REPRANGE, $2, &@2, -1, &@2, $5);
+					if ( !$$ ) YYABORT;
 				}
 				| T_KW_ALMENO T_INTEGER T_KW_RIPETIZIONI T_KW_DI elementary_re T_KW_POSSESSIVO
 				{
-					Valore val1, val2;
-					nodeType *p1, *p2;
-					val1.iVal = $2;
-					val2.iVal = -1;	/* senza limite */
-					p1 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val1);
-					p2 = con(&yyget_extra(scanner)->arena, AST_INTEGER, val2);
-					$$ = opr(&yyget_extra(scanner)->arena, AST_POSSESSIVE_REPRANGE, 3, p1, p2, $5);
+					$$ = make_reprange(scanner, pTree, szInput, countGroups, AST_POSSESSIVE_REPRANGE, $2, &@2, -1, &@2, $5);
+					if ( !$$ ) YYABORT;
 				}
 				;				
 					
@@ -770,6 +783,12 @@ elementary_re:
 					Valore val;
 					val.cVal = 'N';
 					$$ = con(&yyget_extra(scanner)->arena, AST_NON_NEWLINE, val);
+				}
+				| T_KW_UNA T_KW_SINGOLA T_KW_UNITA T_KW_DI T_KW_CODICE
+				{
+					Valore val;
+					val.cVal = 'C';
+					$$ = con(&yyget_extra(scanner)->arena, AST_CODE_UNIT, val);
 				}
 				| T_KW_CHIAMATA T_KW_A T_KW_GRUPPO T_INTEGER
 				{
@@ -1419,6 +1438,78 @@ unicode_prop:
 				{
 					Valore val;
 					val.iVal = -UPROP_Unassigned;
+					$$ = con(&yyget_extra(scanner)->arena, AST_UNICODE_PROP, val);
+				}
+				| T_KW_UN T_KW_CARATTERE T_KW_UNICODE T_COLON T_KW_QUALSIASI T_KW_CARATTERE T_KW_UNICODE
+				{
+					Valore val;
+					val.iVal = UPROP_Any;
+					$$ = con(&yyget_extra(scanner)->arena, AST_UNICODE_PROP, val);
+				}
+				| T_KW_UN T_KW_CARATTERE T_KW_UNICODE T_KW_DIVERSO T_KW_DA T_KW_QUALSIASI T_KW_CARATTERE T_KW_UNICODE
+				{
+					Valore val;
+					val.iVal = -UPROP_Any;
+					$$ = con(&yyget_extra(scanner)->arena, AST_UNICODE_PROP, val);
+				}
+				| T_KW_UN T_KW_CARATTERE T_KW_UNICODE T_COLON T_KW_QUALSIASI T_KW_CARATTERE T_KW_ALFANUMERICO T_KW_UNICODE
+				{
+					Valore val;
+					val.iVal = UPROP_Xan;
+					$$ = con(&yyget_extra(scanner)->arena, AST_UNICODE_PROP, val);
+				}
+				| T_KW_UN T_KW_CARATTERE T_KW_UNICODE T_KW_DIVERSO T_KW_DA T_KW_QUALSIASI T_KW_CARATTERE T_KW_ALFANUMERICO T_KW_UNICODE
+				{
+					Valore val;
+					val.iVal = -UPROP_Xan;
+					$$ = con(&yyget_extra(scanner)->arena, AST_UNICODE_PROP, val);
+				}
+				| T_KW_UN T_KW_CARATTERE T_KW_UNICODE T_COLON T_KW_QUALSIASI T_KW_SPAZIO T_KW_BIANCO T_KW_POSIX T_KW_UNICODE
+				{
+					Valore val;
+					val.iVal = UPROP_Xps;
+					$$ = con(&yyget_extra(scanner)->arena, AST_UNICODE_PROP, val);
+				}
+				| T_KW_UN T_KW_CARATTERE T_KW_UNICODE T_KW_DIVERSO T_KW_DA T_KW_QUALSIASI T_KW_SPAZIO T_KW_BIANCO T_KW_POSIX T_KW_UNICODE
+				{
+					Valore val;
+					val.iVal = -UPROP_Xps;
+					$$ = con(&yyget_extra(scanner)->arena, AST_UNICODE_PROP, val);
+				}
+				| T_KW_UN T_KW_CARATTERE T_KW_UNICODE T_COLON T_KW_QUALSIASI T_KW_SPAZIO T_KW_BIANCO T_KW_PERL T_KW_UNICODE
+				{
+					Valore val;
+					val.iVal = UPROP_Xsp;
+					$$ = con(&yyget_extra(scanner)->arena, AST_UNICODE_PROP, val);
+				}
+				| T_KW_UN T_KW_CARATTERE T_KW_UNICODE T_KW_DIVERSO T_KW_DA T_KW_QUALSIASI T_KW_SPAZIO T_KW_BIANCO T_KW_PERL T_KW_UNICODE
+				{
+					Valore val;
+					val.iVal = -UPROP_Xsp;
+					$$ = con(&yyget_extra(scanner)->arena, AST_UNICODE_PROP, val);
+				}
+				| T_KW_UN T_KW_CARATTERE T_KW_UNICODE T_COLON T_KW_QUALSIASI T_KW_CARATTERE T_KW_RAPPRESENTABILE T_KW_CON T_KW_NOME T_KW_UNIVERSALE
+				{
+					Valore val;
+					val.iVal = UPROP_Xuc;
+					$$ = con(&yyget_extra(scanner)->arena, AST_UNICODE_PROP, val);
+				}
+				| T_KW_UN T_KW_CARATTERE T_KW_UNICODE T_KW_DIVERSO T_KW_DA T_KW_QUALSIASI T_KW_CARATTERE T_KW_RAPPRESENTABILE T_KW_CON T_KW_NOME T_KW_UNIVERSALE
+				{
+					Valore val;
+					val.iVal = -UPROP_Xuc;
+					$$ = con(&yyget_extra(scanner)->arena, AST_UNICODE_PROP, val);
+				}
+				| T_KW_UN T_KW_CARATTERE T_KW_UNICODE T_COLON T_KW_QUALSIASI T_KW_CARATTERE T_KW_PAROLA T_KW_PERL T_KW_UNICODE
+				{
+					Valore val;
+					val.iVal = UPROP_Xwd;
+					$$ = con(&yyget_extra(scanner)->arena, AST_UNICODE_PROP, val);
+				}
+				| T_KW_UN T_KW_CARATTERE T_KW_UNICODE T_KW_DIVERSO T_KW_DA T_KW_QUALSIASI T_KW_CARATTERE T_KW_PAROLA T_KW_PERL T_KW_UNICODE
+				{
+					Valore val;
+					val.iVal = -UPROP_Xwd;
 					$$ = con(&yyget_extra(scanner)->arena, AST_UNICODE_PROP, val);
 				}
 				| T_KW_UN T_KW_CARATTERE T_KW_UNICODE T_KW_CHE T_KW_APPARTENGA T_KW_ALLA T_KW_LINGUA T_UNICODE_SCRIPT

@@ -277,6 +277,7 @@ UTF8_CH {UTF8_2}|{UTF8_3}|{UTF8_4}
 											return T_UNICODE_PROP_ID;
 										}
 <unibrace>"Cased_Letter}"	|
+<unibrace>"Lc}"		|
 <unibrace>"L&}"		{
 											yylval->iValue = yyextra->uniNeg ? -UPROP_Cased_Letter : UPROP_Cased_Letter;
 											BEGIN(yyextra->prevState);
@@ -520,6 +521,42 @@ UTF8_CH {UTF8_2}|{UTF8_3}|{UTF8_4}
 											yyextra->bFirstClass = 0;
 											return T_UNICODE_PROP_ID;
 										}
+<unibrace>"Any}"	{
+											yylval->iValue = yyextra->uniNeg ? -UPROP_Any : UPROP_Any;
+											BEGIN(yyextra->prevState);
+											yyextra->bFirstClass = 0;
+											return T_UNICODE_PROP_ID;
+										}
+<unibrace>"Xan}"	{
+											yylval->iValue = yyextra->uniNeg ? -UPROP_Xan : UPROP_Xan;
+											BEGIN(yyextra->prevState);
+											yyextra->bFirstClass = 0;
+											return T_UNICODE_PROP_ID;
+										}
+<unibrace>"Xps}"	{
+											yylval->iValue = yyextra->uniNeg ? -UPROP_Xps : UPROP_Xps;
+											BEGIN(yyextra->prevState);
+											yyextra->bFirstClass = 0;
+											return T_UNICODE_PROP_ID;
+										}
+<unibrace>"Xsp}"	{
+											yylval->iValue = yyextra->uniNeg ? -UPROP_Xsp : UPROP_Xsp;
+											BEGIN(yyextra->prevState);
+											yyextra->bFirstClass = 0;
+											return T_UNICODE_PROP_ID;
+										}
+<unibrace>"Xuc}"	{
+											yylval->iValue = yyextra->uniNeg ? -UPROP_Xuc : UPROP_Xuc;
+											BEGIN(yyextra->prevState);
+											yyextra->bFirstClass = 0;
+											return T_UNICODE_PROP_ID;
+										}
+<unibrace>"Xwd}"	{
+											yylval->iValue = yyextra->uniNeg ? -UPROP_Xwd : UPROP_Xwd;
+											BEGIN(yyextra->prevState);
+											yyextra->bFirstClass = 0;
+											return T_UNICODE_PROP_ID;
+										}
 <unibrace>I(n|s)[[:alnum:]_-]+"}"		{
 											char myBlock[256];
 											int copyLen = yyleng - 1;
@@ -590,7 +627,7 @@ UTF8_CH {UTF8_2}|{UTF8_3}|{UTF8_4}
 						yyextra->bFirstClass = 0;
 						return T_CHAR;
 					}
-<literal>.			{
+<literal>.|\n		{
 						yylval->utf8Value[0] = yytext[0];
 						yylval->utf8Value[1] = '\0';
 						yyextra->bFirstClass = 0;
@@ -745,6 +782,11 @@ UTF8_CH {UTF8_2}|{UTF8_3}|{UTF8_4}
 <INITIAL>\\A		{return T_BOS;}
 <INITIAL>\\z		{return T_EOS;}
 <INITIAL>\\Z		{return T_EOS_NL;}
+<INITIAL>\\b		{yylval->cValue = 'b'; return T_ASSERT_SPECIAL;}
+<INITIAL>\\B		{yylval->cValue = 'B'; return T_ASSERT_SPECIAL;}
+<INITIAL>\\<		{yylval->cValue = '<'; return T_ASSERT_SPECIAL;}
+<INITIAL>\\>		{yylval->cValue = '>'; return T_ASSERT_SPECIAL;}
+<INITIAL>\\C		{return T_CODE_UNIT;}
 <INITIAL,class>\\{UTF8_CH}	{
 						memcpy(yylval->utf8Value, yytext + 1, yyleng - 1);
 						yylval->utf8Value[yyleng - 1] = '\0';
