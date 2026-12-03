@@ -300,6 +300,10 @@ void translate(nodeType *pTree, TranslateParams *pParams)
 		{
 			emit_char(pParams, pTree->u.con.value.cVal);
 		}
+		else if ( pTree->type1 == AST_KAPPA )
+		{
+			emit_str(pParams, "\\K");
+		}
 		else if ( pTree->type1 == AST_ANCHOR_STR_BEGIN )
 		{
 			emit_str(pParams, "\\A");
@@ -641,11 +645,6 @@ void translate(nodeType *pTree, TranslateParams *pParams)
 				translate(pTree->u.opr.op[2], pParams);
 			}
 			emit_char(pParams, ')');
-			return;
-		case AST_KAPPA:
-			translate(pTree->u.opr.op[0], pParams);
-			emit_str(pParams, "\\K");
-			translate(pTree->u.opr.op[1], pParams);
 			return;
 		case AST_POSITIVE_LOOKAHEAD:
 			emit_str(pParams, "(?=");

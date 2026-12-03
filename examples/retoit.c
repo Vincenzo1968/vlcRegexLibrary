@@ -328,6 +328,10 @@ void translate(nodeType *pTree, TranslateParams *pParams)
 		{
 			fprintf(stdout, "inizio assoluto della stringa");
 		}
+		else if ( pTree->type1 == AST_KAPPA )
+		{
+			fprintf(stdout, "inizio del match restituito /*(\\K: quello che precede non fa parte del match)*/");
+		}
 		else if ( pTree->type1 == AST_ANCHOR_BEGIN )
 		{
 			fprintf(stdout, "inizio della linea /*(o stringa)*/");
@@ -733,12 +737,6 @@ void translate(nodeType *pTree, TranslateParams *pParams)
 					translate(pTree->u.opr.op[2], pParams);
 				}
 				fprintf(stdout, "\n) ");
-				return;
-			case AST_KAPPA:
-				translate(pTree->u.opr.op[0], pParams);
-				fprintf(stdout, "\nma il match restituito sarà\n");
-				translate(pTree->u.opr.op[1], pParams);
-				fprintf(stdout, "\n");
 				return;
 			case AST_POSITIVE_LOOKAHEAD:
 				fprintf(stdout, " se e solo se seguito da\n(\n");

@@ -362,10 +362,6 @@ branch:
 					$$ = con(&yyget_extra(scanner)->arena, AST_EMPTY, val);
 				}
 				| simple_re { $$ = $1; }
-				| simple_re T_KW_MA T_KW_IL T_KW_MATCH T_KW_RESTITUITO T_KW_SARA simple_re
-				{
-					$$ = opr(&yyget_extra(scanner)->arena, AST_KAPPA, 2, $1, $7);
-				}
 				;
 				
 simple_re:
@@ -390,7 +386,6 @@ basic_re:		elementary_re {$$ = $1;}
 				| question {$$ = $1;}
 				| reprange {$$ = $1;}
 				| anchor {$$ = $1;}
-				| lookaround {$$ = $1;}
 				| inline_flags { $$ = $1; }
 				;
 				
@@ -524,7 +519,13 @@ inline_flags:
 				;
 				
 anchor:
-				T_KW_INIZIO T_KW_DELLA T_KW_LINEA
+				T_KW_INIZIO T_KW_DEL T_KW_MATCH T_KW_RESTITUITO
+				{
+					Valore val;
+					val.iVal = 0;
+					$$ = con(&yyget_extra(scanner)->arena, AST_KAPPA, val);
+				}
+				| T_KW_INIZIO T_KW_DELLA T_KW_LINEA
 				{
 					Valore val;
 					val.cVal = '^';
@@ -738,6 +739,7 @@ reprange:
 					
 elementary_re:
 				group {$$ = $1;}
+				| lookaround {$$ = $1;}
 				| string {$$ = $1;}
 				| any {$$ = $1;}
 				| unicode_any {$$ = $1;}

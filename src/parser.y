@@ -388,10 +388,6 @@ branch:
 					$$ = con(&yyget_extra(scanner)->arena, AST_EMPTY, val);
 				}
 				| simple_re { $$ = $1; }
-				| simple_re T_KAPPA simple_re
-				{
-					$$ = opr(&yyget_extra(scanner)->arena, AST_KAPPA, 2, $1, $3);
-				}
 				;
 				
 simple_re:
@@ -413,7 +409,6 @@ basic_re:
 				| reprange {$$ = $1;}
 				| elementary_re {$$ = $1;}
 				| anchor {$$ = $1;}
-				| lookaround {$$ = $1;}
 				| inline_flags {$$ = $1;}
 				| T_BACKTRACK_VERB
 				{
@@ -441,7 +436,13 @@ inline_flags:
 				;
 
 anchor:
-				T_BOL
+				T_KAPPA
+				{
+					Valore val;
+					val.iVal = 0;
+					$$ = con(&yyget_extra(scanner)->arena, AST_KAPPA, val);
+				}
+				| T_BOL
 				{
 					Valore val;
 					val.cVal = '^';
@@ -688,6 +689,7 @@ reprange:
 					
 elementary_re:
 				group {$$ = $1;}
+				| lookaround {$$ = $1;}
 				| any {$$ = $1;}
 				| unicode_any {$$ = $1;}
 				| unicode_prop {$$ = $1;}
@@ -941,16 +943,48 @@ backref:
 					 */
 					if ( $1 >= 10 && $1 > *countGroups && firstDigit < 8 )
 					{
-						char szError[1024];
-						snprintf(szError, sizeof(szError), "backreference: \\%d is not a valid reference because there are only %d preceding groups and PCRE would parse it as an octal escape. Use \\g{%d} for a forward reference.\n", $1, *countGroups, $1);
-						yyerror(&@1, scanner, pTree, szInput, countGroups, szError);
-						$$ = NULL;
-						YYABORT;
+						char digits[16];
+						int i, onlyOctal = 1;
+
+						snprintf(digits, sizeof(digits), "%d", $1);
+						for ( i = 0; digits[i]; i++ )
+							if ( digits[i] > '7' )
+								onlyOctal = 0;
+
+						if ( onlyOctal && i <= 3 )
+						{
+							/* \10 ... \777: un solo codice ottale */
+							char *oct = (char *)malloc(strlen(digits) + 1);
+							if ( !oct )
+							{
+								yyerror(&@1, scanner, pTree, szInput, countGroups, "out of memory.\n");
+								$$ = NULL;
+								YYABORT;
+							}
+							strcpy(oct, digits);
+							$$ = conStr(&yyget_extra(scanner)->arena, AST_OCTAL, oct);
+							if ( !$$ )
+							{
+								yyerror(&@1, scanner, pTree, szInput, countGroups, "out of memory.\n");
+								YYABORT;
+							}
+						}
+						else
+						{
+							char szError[1024];
+							snprintf(szError, sizeof(szError), "backreference: \\%d is ambiguous: there are only %d preceding groups, so PCRE would read an octal escape followed by other digits. Use \\g{%d} for a reference, or \\o{...} and a separate character.\n", $1, *countGroups, $1);
+							yyerror(&@1, scanner, pTree, szInput, countGroups, szError);
+							$$ = NULL;
+							YYABORT;
+						}
 					}
+					else
+					{
 					if ($1 > *countGroups )
 						frAddGroup(&yyget_extra(scanner)->fwdRefs, $1, @1.first_line, @1.first_column, @1.last_column);
 					$$ = con(&yyget_extra(scanner)->arena, AST_BACKREF, val);
 					if ( $$ ) $$->groupId = $1;
+					}
 				}
 				| T_G_BACKREF
 				{

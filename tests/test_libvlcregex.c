@@ -35,6 +35,34 @@ int main(void)
     assert(vlcregex_parse("(?(2)x)(a)", 10, &res, &err) == 0);
     assert(err.hasError == 1 && err.message[0] != '\0');
 
+    /* 5. A "{" that does not form a quantifier is a literal character */
+    assert(vlcregex_parse("a{x}", 4, &res, &err) == 1);
+    vlcregex_ast_free(&res);
+    assert(vlcregex_parse("${var}{{name}}", 14, &res, &err) == 1);
+    vlcregex_ast_free(&res);
+    assert(vlcregex_parse("a{2}{3}", 7, &res, &err) == 0);
+
+    /* 6. \K is an assertion-like atom: valid anywhere, not quantifiable */
+    assert(vlcregex_parse("a\\K", 3, &res, &err) == 1);
+    vlcregex_ast_free(&res);
+    assert(vlcregex_parse("\\Kb", 3, &res, &err) == 1);
+    vlcregex_ast_free(&res);
+    assert(vlcregex_parse("\\K\\K", 4, &res, &err) == 1);
+    vlcregex_ast_free(&res);
+    assert(vlcregex_parse("a\\K+", 4, &res, &err) == 0);
+
+    /* 7. Lookarounds can be quantified */
+    assert(vlcregex_parse("(?=a)+", 6, &res, &err) == 1);
+    vlcregex_ast_free(&res);
+    assert(vlcregex_parse("(?<!a){2,3}", 11, &res, &err) == 1);
+    vlcregex_ast_free(&res);
+
+    /* 8. \10 and higher without enough groups: an octal escape */
+    assert(vlcregex_parse("\\101", 4, &res, &err) == 1);
+    assert(res.root->type1 == AST_OCTAL);
+    vlcregex_ast_free(&res);
+    assert(vlcregex_parse("\\1012", 5, &res, &err) == 0);
+
     printf("test_libvlcregex OK\n");
     return 0;
 }

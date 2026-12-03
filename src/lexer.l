@@ -596,9 +596,17 @@ UTF8_CH {UTF8_2}|{UTF8_3}|{UTF8_4}
 						yyextra->bFirstClass = 0;
 						return T_CHAR;
 					}
-"{"					{
+"{"/([0-9]+(","[0-9]*)?|","[0-9]+)"}"	{
+						/* e' un quantificatore solo se ha la forma {n}, {n,}, {n,m} o {,m} */
 						BEGIN(reprange);
 						return T_LBRACE;
+					}
+"{"					{
+						/* altrimenti, come in PCRE, e' un carattere qualsiasi */
+						yylval->utf8Value[0] = '{';
+						yylval->utf8Value[1] = '\0';
+						yyextra->bFirstClass = 0;
+						return T_CHAR;
 					}
 <reprange>[0-9]+	{RETURN_NUMBER(yytext, T_INTEGER);}
 <reprange>","		{return T_COMMA;}

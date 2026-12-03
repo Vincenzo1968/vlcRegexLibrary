@@ -122,6 +122,10 @@ valid_regexes=(
   '\2(a)(b)' '(?:\2|(a))+(b)' '\g{10}(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)' '(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\10' '\k<n>(?<n>a)' '(?P=n)(?<n>a)'
   '(*MARK:x)a' '(*:x)' '(*SKIP:x)b' '(*PRUNE:p)(*THEN:t)(*COMMIT:c)' '(*ACCEPT:a)|(*FAIL:f)' '(*MARK:a b "c" \d è)' '(*SKIP:)'
   'à' 'à+' '[àè]' '[à-è]' 'perché' '€+' '[€£]' '😀+'
+  '\10' '\101' '\17' '\377' '\101a' '(a)\101' '(a)\10' '(a)(b)\2' '(a)\1'
+  '(?=a)+' '(?=a)*' '(?!a)?' '(?=a){2}' '(?<=a)?' '(?<!a){2,3}' '(?=a)+?b' '(?!a)*+b' '(?=a)?(?=b)' 'a(?=b)+c' '(?:(?=a))+'
+  'a\K' '\Kb' '\K' '\K\K' 'a\Kb\Kc' '(a\Kb|c)' '(?:\K)+' 'a\K|b\K'
+  'a{x}' 'a{' 'a{1' 'a{1,2' 'a{}' '{' '{{name}}' '${var}' 'x{,3}' 'a{2}b{' '[{]'
 )
 
 echo "=== 0. INSTALLED C LIBRARY CHECK (/usr/local/lib & /usr/local/include) ==="
@@ -252,6 +256,7 @@ echo
 echo "=== 4. TEST NEGATIVI (GESTIONE ERRORI SENZA LEAK) ==="
 invalid_regexes=(
   ''
+  'a\K+' '\K*' '\K?' '\108' '\1012' '\18' '\1' '\8'
   'a\'
   '('
   '(abc'
