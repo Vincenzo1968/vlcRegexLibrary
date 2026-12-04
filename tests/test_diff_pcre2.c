@@ -30,7 +30,7 @@ static void check_pair(const char *pat, const char *subj) {
     if (pcre_rc == -99) return;
     RegexAstResult res; RegexError err;
     assert(vlcregex_parse(pat, strlen(pat), &res, &err) == 1);
-    vlc_bytecode_prog_t *prog = vlc_regex_compile_ast(&res.arena, res.root, (uint32_t)res.groupCount);
+    vlc_bytecode_prog_t *prog = vlc_regex_compile_ast_ex(&res.arena, res.root, (uint32_t)res.groupCount, res.namedGroups, res.namedGroupCount);
     assert(prog != NULL && !prog->needs_ast_fallback);
     int vlc_rc = vlc_vm_exec(prog, (const uint8_t *)subj, strlen(subj), 0, vlc_ov, ov_pairs * 2);
     if ((pcre_rc >= 0) != (vlc_rc == VLC_MATCH_OK)) {
@@ -156,6 +156,12 @@ int main(void) {
     check_pair("([a-z]+)-\\1", "abc-abd");
     check_pair("(a)(b)\\g{-1}\\g{-2}", "abba");
     check_pair("(?i)([a-z]+)-\\1", "AbC-aBc");
+    check_pair("(?<id>\\d+)-\\k<id>", "42-42");
+    check_pair("(?<id>\\d+)-\\k<id>", "42-43");
+    check_pair("(?P<tag>[a-z]+):(?P=tag)", "foo:foo");
+    check_pair("(?<w>\\w+)-\\g{w}", "abc-abc");
+    check_pair("(?J)(?:(?<m>a)|(?<m>b))-\\k<m>", "b-b");
+    check_pair("(?i)(?<w>\xC3\xA8+)-\\k<w>", "\xC3\x88\xC3\xA8-\xC3\xA8\xC3\x88");
     /* Unicode properties e (?i) non-ASCII */
     check_pair("\\p{Lu}+", "ABCdef");
     check_pair("\\p{Ll}+", "abcDEF");

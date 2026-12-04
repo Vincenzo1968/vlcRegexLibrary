@@ -598,6 +598,17 @@ static bool emit_node(vlc_bytecode_prog_t *p, const nodeType *node) {
             }
             case AST_BACKREF:
                 return emit_insn(p, VLC_OP_BACKREF, -1, (uint32_t)node->groupId, 0, 0) >= 0;
+            case AST_NAMED_BACKREF: {
+                const char *nm = node->u.con.value.strVal;
+                for (int i = 0; nm && i < p->named_group_count; i++) {
+                    if (strcmp(p->named_groups[i].name, nm) == 0 && p->named_groups[i].count > 0) {
+                        if (p->named_groups[i].count == 1)
+                            return emit_insn(p, VLC_OP_BACKREF, -1, (uint32_t)p->named_groups[i].groupIds[0], 0, 0) >= 0;
+                        return emit_insn(p, VLC_OP_NAMED_BACKREF, -1, (uint32_t)i, 0, 0) >= 0;
+                    }
+                }
+                p->compile_error = true; return false;
+            }
             case AST_UNICODE_PROP:
                 return emit_insn(p, VLC_OP_UPROP, -1, (uint32_t)(int32_t)node->u.con.value.iVal, 0, 0) >= 0;
             default: { fprintf(stderr, "UNSUPPORTED AST NODE: type=%d type1=%d\n", (int)node->type, node->type1); p->needs_ast_fallback = true; } return true;
@@ -697,10 +708,15 @@ static bool emit_node(vlc_bytecode_prog_t *p, const nodeType *node) {
 }
 
 vlc_bytecode_prog_t *vlc_regex_compile_ast(AstArena *arena, const nodeType *ast_root, uint32_t capture_count) {
+    return vlc_regex_compile_ast_ex(arena, ast_root, capture_count, NULL, 0);
+}
+
+vlc_bytecode_prog_t *vlc_regex_compile_ast_ex(AstArena *arena, const nodeType *ast_root, uint32_t capture_count,
+                                              const RegexNamedGroup *named_groups, int named_group_count) {
     if (!arena || !ast_root) return NULL;
     vlc_bytecode_prog_t *prog = arenaAlloc(arena, sizeof(vlc_bytecode_prog_t));
     if (!prog) return NULL;
-    memset(prog, 0, sizeof(*prog)); prog->arena = arena; prog->ast_root = ast_root; prog->capture_count = capture_count;
+    memset(prog, 0, sizeof(*prog)); prog->arena = arena; prog->ast_root = ast_root; prog->capture_count = capture_count; prog->named_groups = named_groups; prog->named_group_count = named_group_count;
     analyze_prefix(prog, ast_root);
     if (emit_insn(prog, VLC_OP_SAVE, -1, 0, 0, 0) < 0 || !emit_node(prog, ast_root) ||
         emit_insn(prog, VLC_OP_SAVE, -1, 1, 0, 0) < 0 || emit_insn(prog, VLC_OP_MATCH, -1, 0, 0, 0) < 0) return NULL;

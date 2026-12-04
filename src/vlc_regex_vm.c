@@ -514,13 +514,14 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
                     if (rlen > 0 && memcmp(subject + gs, subject + sp, rlen) != 0) goto backtrack;
                     sp += rlen;
                 } else {
-                    for (size_t i = 0; i < rlen; i++) {
-                        uint8_t a = subject[gs + i], b = subject[sp + i];
-                        if (a >= 'A' && a <= 'Z') a += 32;
-                        if (b >= 'A' && b <= 'Z') b += 32;
-                        if (a != b) goto backtrack;
+                    size_t p1 = gs, p2 = sp;
+                    while (p1 < ge) {
+                        uint32_t c1, c2;
+                        size_t n1 = utf8_decode(subject, ge, p1, &c1), n2 = utf8_decode(subject, subject_len, p2, &c2);
+                        if (n1 == 0 || n2 == 0 || unicode_case_fold(c1) != unicode_case_fold(c2)) goto backtrack;
+                        p1 += n1; p2 += n2;
                     }
-                    sp += rlen;
+                    sp = p2;
                 }
                 pc++; break;
             }
@@ -533,6 +534,35 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
                 uint32_t cp; size_t n = (sp < subject_len) ? utf8_decode(subject, subject_len, sp, &cp) : 0;
                 if (n > 0 && unicode_prop_match((int)(int32_t)in->slot, cp)) { sp += n; pc++; } else goto backtrack;
                 break;
+            }
+            case VLC_OP_NAMED_BACKREF: {
+                size_t nidx = (size_t)in->slot;
+                if (nidx >= (size_t)prog->named_group_count) goto backtrack;
+                const RegexNamedGroup *ng = &prog->named_groups[nidx];
+                size_t gs = (size_t)-1, ge = (size_t)-1;
+                for (int k = ng->count - 1; k >= 0; k--) {
+                    size_t g = (size_t)ng->groupIds[k];
+                    if (g * 2 + 1 < ovector_size && slots[g * 2] != (size_t)-1 && slots[g * 2 + 1] != (size_t)-1) {
+                        gs = slots[g * 2]; ge = slots[g * 2 + 1]; break;
+                    }
+                }
+                if (gs == (size_t)-1 || ge < gs) goto backtrack;
+                size_t rlen = ge - gs;
+                if (sp + rlen > subject_len) goto backtrack;
+                if (!(in->flags & 1)) {
+                    if (rlen > 0 && memcmp(subject + gs, subject + sp, rlen) != 0) goto backtrack;
+                    sp += rlen;
+                } else {
+                    size_t p1 = gs, p2 = sp;
+                    while (p1 < ge) {
+                        uint32_t c1, c2;
+                        size_t n1 = utf8_decode(subject, ge, p1, &c1), n2 = utf8_decode(subject, subject_len, p2, &c2);
+                        if (n1 == 0 || n2 == 0 || unicode_case_fold(c1) != unicode_case_fold(c2)) goto backtrack;
+                        p1 += n1; p2 += n2;
+                    }
+                    sp = p2;
+                }
+                pc++; break;
             }
             case VLC_OP_MATCH:
                 if (ovector_size > 0) {
@@ -746,8 +776,9 @@ vlcregex_t *vlcregex_compile(const char *pattern,
         return NULL;
     }
 
-    re->prog = vlc_regex_compile_ast(&re->ast.arena, re->ast.root,
-                                     (uint32_t)re->ast.groupCount);
+    re->prog = vlc_regex_compile_ast_ex(&re->ast.arena, re->ast.root,
+                                        (uint32_t)re->ast.groupCount,
+                                        re->ast.namedGroups, re->ast.namedGroupCount);
     if (!re->prog) {
         if (out_err) {
             out_err->hasError = 1;
