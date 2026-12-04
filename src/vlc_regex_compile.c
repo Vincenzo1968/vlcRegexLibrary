@@ -587,6 +587,8 @@ static bool emit_node(vlc_bytecode_prog_t *p, const nodeType *node) {
                 p->case_insensitive = apply_icase_flag(flags, p->case_insensitive);
                 return true;
             }
+            case AST_BACKREF:
+                return emit_insn(p, VLC_OP_BACKREF, -1, (uint32_t)node->groupId, 0, 0) >= 0;
             default: { fprintf(stderr, "UNSUPPORTED AST NODE: type=%d type1=%d\n", (int)node->type, node->type1); p->needs_ast_fallback = true; } return true;
         }
     }
@@ -631,6 +633,8 @@ static bool emit_node(vlc_bytecode_prog_t *p, const nodeType *node) {
         case AST_LAZY_QUESTION: return emit_repeat(p, node->u.opr.op[0], 0, 1, false);
         case AST_REPRANGE: return emit_repeat(p, node->u.opr.op[2], node->u.opr.op[0]->u.con.value.iVal, node->u.opr.op[1]->u.con.value.iVal, true);
         case AST_LAZY_REPRANGE: return emit_repeat(p, node->u.opr.op[2], node->u.opr.op[0]->u.con.value.iVal, node->u.opr.op[1]->u.con.value.iVal, false);
+        case AST_REL_BACKREF:
+            return emit_insn(p, VLC_OP_BACKREF, -1, (uint32_t)node->groupId, 0, 0) >= 0;
         case AST_POSSESSIVE_STAR: case AST_POSSESSIVE_PLUS:
         case AST_POSSESSIVE_QUESTION: case AST_POSSESSIVE_REPRANGE: {
             if (p->bt_mark_count >= VLC_MAX_BT_MARKS) { p->compile_error = true; return false; }

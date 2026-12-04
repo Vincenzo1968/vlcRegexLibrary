@@ -65,6 +65,7 @@ typedef enum {
     VLC_OP_LOOK_START,
     VLC_OP_LOOK_END,
     VLC_OP_LOOKBEHIND,
+    VLC_OP_BACKREF,
     VLC_OP_MATCH
 } vlc_op_t;
 

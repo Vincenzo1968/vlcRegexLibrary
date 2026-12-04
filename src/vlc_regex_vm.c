@@ -483,6 +483,27 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
                 while (steps > 0) { if (cur == 0) goto backtrack; cur--; while (cur > 0 && (subject[cur] & 0xC0u) == 0x80u) cur--; steps--; }
                 sp = cur; pc++; break;
             }
+            case VLC_OP_BACKREF: {
+                size_t gid = (size_t)in->slot;
+                if (gid * 2 + 1 >= ovector_size) goto backtrack;
+                size_t gs = slots[gid * 2], ge = slots[gid * 2 + 1];
+                if (gs == (size_t)-1 || ge == (size_t)-1 || ge < gs) goto backtrack;
+                size_t rlen = ge - gs;
+                if (sp + rlen > subject_len) goto backtrack;
+                if (!(in->flags & 1)) {
+                    if (rlen > 0 && memcmp(subject + gs, subject + sp, rlen) != 0) goto backtrack;
+                    sp += rlen;
+                } else {
+                    for (size_t i = 0; i < rlen; i++) {
+                        uint8_t a = subject[gs + i], b = subject[sp + i];
+                        if (a >= 'A' && a <= 'Z') a += 32;
+                        if (b >= 'A' && b <= 'Z') b += 32;
+                        if (a != b) goto backtrack;
+                    }
+                    sp += rlen;
+                }
+                pc++; break;
+            }
             case VLC_OP_MATCH:
                 if (ovector_size > 0) {
                     memcpy(ovector, slots, ovector_size * sizeof(size_t));
