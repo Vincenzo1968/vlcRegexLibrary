@@ -75,6 +75,10 @@ typedef enum {
     VLC_OP_CALL,
     VLC_OP_RETURN,
     VLC_OP_COND_CHECK,
+    VLC_OP_NEWLINE_SEQ,
+    VLC_OP_CODE_UNIT,
+    VLC_OP_GRAPHEME,
+    VLC_OP_VERB,
     VLC_OP_MATCH
 } vlc_op_t;
 

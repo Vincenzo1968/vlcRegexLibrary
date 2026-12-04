@@ -392,8 +392,11 @@ static bool extract_required_char(const nodeType *n, uint8_t *b) {
     if (!n) return false;
     if (get_node_byte(n, b)) return true;
     if (n->type != typeOpr) return false;
-    if (n->type1 == AST_CONCATENATION && n->u.opr.nops == 2)
+    if (n->type1 == AST_CONCATENATION && n->u.opr.nops == 2) {
+        if (n->u.opr.op[0] && n->u.opr.op[0]->type == typeCon && n->u.opr.op[0]->type1 == AST_BACKTRACK_VERB)
+            return extract_required_char(n->u.opr.op[0], b);
         return extract_required_char(n->u.opr.op[1], b) || (node_nullable(n->u.opr.op[1]) && extract_required_char(n->u.opr.op[0], b));
+    }
     if (n->type1 == AST_GROUP || n->type1 == AST_NAMED_GROUP || n->type1 == AST_NONCAP_GROUP || n->type1 == AST_ATOMIC_GROUP)
         return n->u.opr.nops >= 1 && extract_required_char(n->u.opr.op[n->u.opr.nops - 1], b);
     if (n->type1 == AST_PLUS || n->type1 == AST_LAZY_PLUS || n->type1 == AST_POSSESSIVE_PLUS)
@@ -644,6 +647,26 @@ static bool emit_node(vlc_bytecode_prog_t *p, const nodeType *node) {
                 }
                 p->compile_error = true; return false;
             }
+            case AST_NON_NEWLINE:
+                return emit_insn(p, VLC_OP_ANY, -1, 0, 0, 0) >= 0;
+            case AST_NEWLINE_SEQ:
+                return emit_insn(p, VLC_OP_NEWLINE_SEQ, -1, 0, 0, 0) >= 0;
+            case AST_CODE_UNIT:
+                return emit_insn(p, VLC_OP_CODE_UNIT, -1, 0, 0, 0) >= 0;
+            case AST_UNICODE_ANY:
+                return emit_insn(p, VLC_OP_GRAPHEME, -1, 0, 0, 0) >= 0;
+            case AST_BACKTRACK_VERB: {
+                const char *v = node->u.con.value.strVal;
+                uint8_t code = 0;
+                if (!v) { p->compile_error = true; return false; }
+                if (strcmp(v, "FAIL") == 0 || strcmp(v, "F") == 0) code = 1;
+                else if (strcmp(v, "ACCEPT") == 0) code = 2;
+                else if (strcmp(v, "PRUNE") == 0) code = 3;
+                else if (strcmp(v, "SKIP") == 0) code = 4;
+                else if (strcmp(v, "COMMIT") == 0) code = 5;
+                else { p->needs_ast_fallback = true; return true; }
+                return emit_insn(p, VLC_OP_VERB, -1, 0, 0, code) >= 0;
+            }
             case AST_UNICODE_PROP:
                 return emit_insn(p, VLC_OP_UPROP, -1, (uint32_t)(int32_t)node->u.con.value.iVal, 0, 0) >= 0;
             case AST_UNICODE_SCRIPT:
@@ -686,6 +709,7 @@ static bool emit_node(vlc_bytecode_prog_t *p, const nodeType *node) {
             if (gid > 0 && emit_insn(p, VLC_OP_SAVE, -1, (uint32_t)(gid * 2 + 1), 0, 0) < 0) return false;
             return true;
         }
+        case AST_BRANCH_RESET_GROUP:
         case AST_NONCAP_GROUP: {
             bool saved_ci = p->case_insensitive;
             bool ok = emit_node(p, node->u.opr.op[node->u.opr.nops - 1]);
@@ -802,6 +826,13 @@ static bool emit_node(vlc_bytecode_prog_t *p, const nodeType *node) {
     }
 }
 
+static bool ast_has_verb(const nodeType *n) {
+    if (!n) return false;
+    if (n->type == typeCon) return n->type1 == AST_BACKTRACK_VERB;
+    if (n->type == typeOpr) { for (int i = 0; i < n->u.opr.nops; i++) if (ast_has_verb(n->u.opr.op[i])) return true; }
+    return false;
+}
+
 static bool ast_has_recursion(const nodeType *n) {
     if (!n) return false;
     if (n->type == typeCon) return (n->type1 == AST_RECURSE || n->type1 == AST_REL_RECURSE || n->type1 == AST_NAMED_RECURSE);
@@ -839,7 +870,8 @@ vlc_bytecode_prog_t *vlc_regex_compile_ast_ex(AstArena *arena, const nodeType *a
         prog->literal_prefix_len = 0;
         prog->has_start_bitmap = false;
     }
-    uint8_t rb = 0; if (!prog->has_ci && extract_required_char(ast_root, &rb)) { prog->required_char = rb; prog->has_required_char = true; }
+    if (ast_has_verb(ast_root)) { prog->is_pure_literal = false; prog->has_literal_prefix = false; prog->literal_prefix_len = 0; }
+    uint8_t rb = 0; if (!prog->has_ci && !ast_has_verb(ast_root) && extract_required_char(ast_root, &rb)) { prog->required_char = rb; prog->has_required_char = true; }
     return prog->compile_error ? NULL : prog;
 }
 

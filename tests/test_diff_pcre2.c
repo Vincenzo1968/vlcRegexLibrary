@@ -196,6 +196,18 @@ int main(void) {
     check_pair("^(?(?=\\d)\\d+|[a-z]+)$", "12345");
     check_pair("^(?(?=\\d)\\d+|[a-z]+)$", "hello");
     check_pair("(?(DEFINE)(?<num>\\d+))^(?&num)-(?&num)$", "12-34");
+    /* \N, \R, \X, \C, (?|...), e verbi di backtracking */
+    check_pair("a\\Nb", "axb");
+    check_pair("a\\Nb", "a\nb");
+    check_pair("a\\Rb", "a\r\nb");
+    check_pair("a\\Rb", "a\nb");
+    check_pair("\\X", "e\xCC\x81");
+    check_pair("\\C\\C", "\xC3\xA8");
+    check_pair("(?|(a)|(b))\\1", "bb");
+    check_pair("a(*FAIL)|b", "ab");
+    check_pair("a+(*SKIP)b|a+c", "aaac");
+    check_pair("a+(*COMMIT)b|c", "aaac");
+    check_pair("a(*ACCEPT)b", "a");
     check_pair("(?i)\xC3\xA8+", "\xC3\x88\xC3\xA8");
     check_pair("(?i)[\xC3\xA0-\xC3\xA9]+", "\xC3\x80\xC3\x88\xC3\xA9");
     /* quick-reject O(N) su .*x */
