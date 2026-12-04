@@ -222,9 +222,12 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
     const bool need_slot_snap = (prog->capture_count > 0 && ovector_size > 2);
 
     size_t marks[VLC_MAX_MARKS];
-    for (size_t i = 0; i < VLC_MAX_MARKS; i++) marks[i] = (size_t)-1;
-    size_t bt_marks[VLC_MAX_BT_MARKS] = {0}, look_saved_sp[VLC_MAX_BT_MARKS] = {0}, look_saved_bt[VLC_MAX_BT_MARKS] = {0};
-    vlc_call_frame_t call_stack[VLC_MAX_CALL_DEPTH]; uint32_t call_depth = 0; memset(call_stack, 0, sizeof(call_stack));
+    if (prog->mark_count > 0) {
+        for (uint32_t i = 0; i < prog->mark_count && i < VLC_MAX_MARKS; i++) marks[i] = (size_t)-1;
+    }
+    size_t bt_marks[VLC_MAX_BT_MARKS], look_saved_sp[VLC_MAX_BT_MARKS], look_saved_bt[VLC_MAX_BT_MARKS];
+    vlc_call_frame_t call_stack[VLC_MAX_CALL_DEPTH];
+    uint32_t call_depth = 0;
 
     size_t pc = 0;
     size_t sp = init_sp;
@@ -319,10 +322,11 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
                     if (cnt == min_r) min_pos = sp;
                 }
                 if (cnt < min_r) goto backtrack;
-                bool at_end = (pc + 2 < prog->code_len &&
-                               prog->code[pc + 1].op == VLC_OP_SAVE &&
-                               prog->code[pc + 1].slot == 1 &&
-                               prog->code[pc + 2].op == VLC_OP_MATCH);
+                size_t npc = (pc + 1 < prog->code_len && prog->code[pc + 1].op == VLC_OP_NOP) ? (pc + 2) : (pc + 1);
+                bool at_end = (npc + 1 < prog->code_len &&
+                               prog->code[npc].op == VLC_OP_SAVE &&
+                               prog->code[npc].slot == 1 &&
+                               prog->code[npc + 1].op == VLC_OP_MATCH);
                 if (!at_end && sp > min_pos) {
                     /* one backtrack frame per character boundary in [min_pos, sp) */
                     size_t bsp = min_pos;

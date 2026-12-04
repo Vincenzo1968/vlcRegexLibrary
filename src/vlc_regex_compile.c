@@ -754,6 +754,15 @@ static bool emit_node(vlc_bytecode_prog_t *p, const nodeType *node) {
     }
 }
 
+static bool ast_has_recursion(const nodeType *n) {
+    if (!n) return false;
+    if (n->type == typeCon) return (n->type1 == AST_RECURSE || n->type1 == AST_REL_RECURSE || n->type1 == AST_NAMED_RECURSE);
+    if (n->type == typeOpr) {
+        for (int i = 0; i < n->u.opr.nops; i++) if (ast_has_recursion(n->u.opr.op[i])) return true;
+    }
+    return false;
+}
+
 vlc_bytecode_prog_t *vlc_regex_compile_ast(AstArena *arena, const nodeType *ast_root, uint32_t capture_count) {
     return vlc_regex_compile_ast_ex(arena, ast_root, capture_count, NULL, 0);
 }
@@ -770,7 +779,8 @@ vlc_bytecode_prog_t *vlc_regex_compile_ast_ex(AstArena *arena, const nodeType *a
     for (uint32_t i = 0; i <= capture_count; i++) prog->group_entry[i] = -1;
     if (emit_insn(prog, VLC_OP_SAVE, -1, 0, 0, 0) < 0) return NULL;
     prog->group_entry[0] = (int32_t)prog->code_len;
-    if (!emit_node(prog, ast_root) || emit_insn(prog, VLC_OP_RETURN, -1, 0, 0, 0) < 0 ||
+    bool has_rec = ast_has_recursion(ast_root);
+    if (!emit_node(prog, ast_root) || (has_rec && emit_insn(prog, VLC_OP_RETURN, -1, 0, 0, 0) < 0) ||
         emit_insn(prog, VLC_OP_SAVE, -1, 1, 0, 0) < 0 || emit_insn(prog, VLC_OP_MATCH, -1, 0, 0, 0) < 0) return NULL;
     for (size_t i = 0; i < prog->code_len; i++) {
         if (prog->code[i].flags & 1) { prog->has_ci = true; break; }
