@@ -183,6 +183,19 @@ int main(void) {
     check_pair("(?<expr>\\((?:[^()]++|(?&expr))*\\))", "x = (1 + (2 * (3 + 4))) + y");
     check_pair("^(?<p>a(?&p)a|a)$", "aaaaa");
     check_pair("^(?<p>a(?&p)a|a)$", "aaaa");
+    /* \K match-start reset */
+    check_pair("foo\\Kbar", "foobar");
+    check_pair("a+\\Kb+|a+c", "aaac");
+    check_pair("(\\w+)=\\K(\\d+)", "id=42");
+    /* espressioni condizionali (?(cond)yes|no) */
+    check_pair("^(a)?b(?(1)c|d)$", "abc");
+    check_pair("^(a)?b(?(1)c|d)$", "bd");
+    check_pair("^(a)?b(?(1)c|d)$", "abd");
+    check_pair("^(?<opt>x)?y(?(<opt>)1|2)$", "xy1");
+    check_pair("^(?<opt>x)?y(?(<opt>)1|2)$", "y2");
+    check_pair("^(?(?=\\d)\\d+|[a-z]+)$", "12345");
+    check_pair("^(?(?=\\d)\\d+|[a-z]+)$", "hello");
+    check_pair("(?(DEFINE)(?<num>\\d+))^(?&num)-(?&num)$", "12-34");
     check_pair("(?i)\xC3\xA8+", "\xC3\x88\xC3\xA8");
     check_pair("(?i)[\xC3\xA0-\xC3\xA9]+", "\xC3\x80\xC3\x88\xC3\xA9");
     /* quick-reject O(N) su .*x */

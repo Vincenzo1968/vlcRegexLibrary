@@ -74,6 +74,7 @@ typedef enum {
     VLC_OP_UPROP,
     VLC_OP_CALL,
     VLC_OP_RETURN,
+    VLC_OP_COND_CHECK,
     VLC_OP_MATCH
 } vlc_op_t;
 
@@ -122,6 +123,7 @@ typedef struct {
     uint8_t start_bitmap[32];
     bool has_start_bitmap;
     bool anchored_bol;
+    bool has_kappa;
     bool case_insensitive;   /* compile-time state: (?i) in effect */
     bool has_ci;             /* any instruction has flags & 1 (post-pass) */
     uint8_t required_char;

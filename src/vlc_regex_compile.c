@@ -617,6 +617,9 @@ static bool emit_node(vlc_bytecode_prog_t *p, const nodeType *node) {
                 p->case_insensitive = apply_icase_flag(flags, p->case_insensitive);
                 return true;
             }
+            case AST_KAPPA:
+                p->has_kappa = true;
+                return emit_insn(p, VLC_OP_SAVE, -1, 0, 0, 0) >= 0;
             case AST_BACKREF:
                 return emit_insn(p, VLC_OP_BACKREF, -1, (uint32_t)node->groupId, 0, 0) >= 0;
             case AST_RECURSE:
@@ -736,6 +739,51 @@ static bool emit_node(vlc_bytecode_prog_t *p, const nodeType *node) {
             p->case_insensitive = saved_ci;
             if (!ok || emit_insn(p, VLC_OP_LOOK_END, -1, packed, 0, 0) < 0) return false;
             patch_target(p, st, (int32_t)p->code_len); return true;
+        }
+        case AST_CONDITIONAL: {
+            const nodeType *cond = node->u.opr.op[0], *yes_b = node->u.opr.op[1];
+            const nodeType *no_b = (node->u.opr.nops >= 3) ? node->u.opr.op[2] : NULL;
+            if (cond->type == typeCon && cond->type1 == AST_COND_DEFINE) {
+                int32_t j = emit_insn(p, VLC_OP_JUMP, -1, 0, 0, 0);
+                if (j < 0 || !emit_node(p, yes_b)) return false;
+                patch_target(p, j, (int32_t)p->code_len);
+                return no_b ? emit_node(p, no_b) : true;
+            }
+            int32_t cond_insn = -1;
+            if (cond->type == typeCon) {
+                if (cond->type1 == AST_COND_GROUP_NUM || cond->type1 == AST_COND_GROUP_REL) {
+                    cond_insn = emit_insn(p, VLC_OP_COND_CHECK, -1, (uint32_t)cond->groupId, 0, 0);
+                } else if (cond->type1 == AST_COND_GROUP_NAME) {
+                    const char *nm = cond->u.con.value.strVal; int found = -1;
+                    for (int i = 0; nm && i < p->named_group_count; i++) if (strcmp(p->named_groups[i].name, nm) == 0) { found = i; break; }
+                    if (found >= 0) cond_insn = emit_insn(p, VLC_OP_COND_CHECK, -1, (uint32_t)found, 0, 1);
+                    else if (nm && nm[0] == 'R' && nm[1] >= '1' && nm[1] <= '9') cond_insn = emit_insn(p, VLC_OP_COND_CHECK, -1, (uint32_t)atoi(nm + 1), 0, 3);
+                    else { p->compile_error = true; return false; }
+                } else if (cond->type1 == AST_COND_RECURSE) {
+                    cond_insn = emit_insn(p, VLC_OP_COND_CHECK, -1, 0, 0, 2);
+                } else if (cond->type1 == AST_COND_NAMED_RECURSE) {
+                    const char *nm = cond->u.con.value.strVal; int gid = -1;
+                    for (int i = 0; nm && i < p->named_group_count; i++) if (strcmp(p->named_groups[i].name, nm) == 0 && p->named_groups[i].count > 0) { gid = p->named_groups[i].groupIds[0]; break; }
+                    if (gid < 0) { p->compile_error = true; return false; }
+                    cond_insn = emit_insn(p, VLC_OP_COND_CHECK, -1, (uint32_t)gid, 0, 3);
+                } else { p->compile_error = true; return false; }
+                if (cond_insn < 0 || !emit_node(p, yes_b)) return false;
+            } else {
+                if (p->bt_mark_count >= VLC_MAX_BT_MARKS) { p->compile_error = true; return false; }
+                uint32_t reg = p->bt_mark_count++;
+                cond_insn = emit_insn(p, VLC_OP_SPLIT, -1, 0, 0, 0);
+                if (cond_insn < 0 || emit_insn(p, VLC_OP_BT_SAVE, -1, reg, 0, 0) < 0 || !emit_node(p, cond) || emit_insn(p, VLC_OP_BT_CUT, -1, reg, 0, 0) < 0 || !emit_node(p, yes_b)) return false;
+            }
+            if (no_b) {
+                int32_t jmp_end = emit_insn(p, VLC_OP_JUMP, -1, 0, 0, 0);
+                if (jmp_end < 0) return false;
+                patch_target(p, cond_insn, (int32_t)p->code_len);
+                if (!emit_node(p, no_b)) return false;
+                patch_target(p, jmp_end, (int32_t)p->code_len);
+            } else {
+                patch_target(p, cond_insn, (int32_t)p->code_len);
+            }
+            return true;
         }
         case AST_FLAGS_GROUP: {
             const nodeType *flags_node = node->u.opr.op[0];

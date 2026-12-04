@@ -219,7 +219,7 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
         slots[i] = (size_t)-1;
     }
     if (ovector_size > 0) slots[0] = init_sp;
-    const bool need_slot_snap = (prog->capture_count > 0 && ovector_size > 2);
+    const bool need_slot_snap = ((prog->capture_count > 0 || prog->has_kappa) && ovector_size > 0);
 
     size_t marks[VLC_MAX_MARKS];
     if (prog->mark_count > 0) {
@@ -633,6 +633,28 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
                 } else {
                     pc++;
                 }
+                break;
+            }
+            case VLC_OP_COND_CHECK: {
+                bool ok = false;
+                if (in->ch == 0) {
+                    size_t g = (size_t)in->slot;
+                    ok = (g * 2 + 1 < ovector_size && slots[g * 2] != (size_t)-1 && slots[g * 2 + 1] != (size_t)-1);
+                } else if (in->ch == 1) {
+                    size_t nidx = (size_t)in->slot;
+                    if (nidx < (size_t)prog->named_group_count) {
+                        const RegexNamedGroup *ng = &prog->named_groups[nidx];
+                        for (int k = 0; k < ng->count; k++) {
+                            size_t g = (size_t)ng->groupIds[k];
+                            if (g * 2 + 1 < ovector_size && slots[g * 2] != (size_t)-1 && slots[g * 2 + 1] != (size_t)-1) { ok = true; break; }
+                        }
+                    }
+                } else if (in->ch == 2) {
+                    ok = (call_depth > 0);
+                } else if (in->ch == 3) {
+                    ok = (call_depth > 0 && call_stack[call_depth - 1].gid == in->slot);
+                }
+                if (ok) pc++; else pc = (size_t)in->target;
                 break;
             }
             case VLC_OP_MATCH:
