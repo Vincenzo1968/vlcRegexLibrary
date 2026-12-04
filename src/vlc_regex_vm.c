@@ -32,20 +32,64 @@
 
 static bool class_matches_byte(const vlc_char_class_t *cls, uint8_t b);
 
+/* ASCII-only case folding (the VM does not apply Unicode case folding). */
 static inline bool ci_char_eq(uint8_t a, uint8_t b, bool ci) {
     if (a == b) return true;
     if (!ci) return false;
-    return tolower((unsigned char)a) == tolower((unsigned char)b);
+    uint8_t la = (uint8_t)(a | 0x20u);
+    return la == (uint8_t)(b | 0x20u) && la >= 'a' && la <= 'z';
 }
 
+/* c < 0x80 */
 static inline bool ci_class_match(const vlc_char_class_t *cc, uint8_t c, bool ci) {
     if (class_matches_byte(cc, c)) return true;
     if (!ci) return false;
-    uint8_t lo = (uint8_t)tolower((unsigned char)c);
-    uint8_t up = (uint8_t)toupper((unsigned char)c);
-    if (lo != c && class_matches_byte(cc, lo)) return true;
-    if (up != c && class_matches_byte(cc, up)) return true;
+    uint8_t l = (uint8_t)(c | 0x20u);
+    if (l >= 'a' && l <= 'z') return class_matches_byte(cc, (uint8_t)(c ^ 0x20u));
     return false;
+}
+
+/* Decodes the UTF-8 character at s[sp] (sp < len). Returns its length in bytes,
+ * or 0 if the sequence is invalid, truncated, overlong, a surrogate or > U+10FFFF. */
+static inline size_t utf8_decode(const uint8_t *s, size_t len, size_t sp, uint32_t *cp) {
+    uint8_t b = s[sp];
+    size_t n; uint32_t c, min;
+    if (b < 0x80u) { *cp = b; return 1; }
+    if (b >= 0xC2u && b <= 0xDFu) { n = 2; c = b & 0x1Fu; min = 0x80u; }
+    else if ((b & 0xF0u) == 0xE0u) { n = 3; c = b & 0x0Fu; min = 0x800u; }
+    else if (b >= 0xF0u && b <= 0xF4u) { n = 4; c = b & 0x07u; min = 0x10000u; }
+    else return 0;
+    if (len - sp < n) return 0;
+    for (size_t i = 1; i < n; i++) {
+        uint8_t x = s[sp + i];
+        if ((x & 0xC0u) != 0x80u) return 0;
+        c = (c << 6) | (x & 0x3Fu);
+    }
+    if (c < min || c > 0x10FFFFu || (c >= 0xD800u && c <= 0xDFFFu)) return 0;
+    *cp = c;
+    return n;
+}
+
+/* One character matched by the class at s[sp] (sp < len): length in bytes, or 0. */
+static inline size_t class_step(const vlc_char_class_t *cc, const uint8_t *s, size_t len, size_t sp, bool ci) {
+    uint8_t b = s[sp];
+    if (b < 0x80u) return ci ? (ci_class_match(cc, b, true) ? 1 : 0) : cc->tab[b];
+    uint32_t cp;
+    size_t n = utf8_decode(s, len, sp, &cp);
+    if (n == 0) return 0;
+    bool in = false;
+    for (uint32_t i = 0; i < cc->nranges; i++) {
+        if (cp >= cc->ranges[2 * i] && cp <= cc->ranges[2 * i + 1]) { in = true; break; }
+    }
+    return (in != cc->negated) ? n : 0;
+}
+
+/* One character matched by '.' (anything but \n) at s[sp]: length in bytes, or 0. */
+static inline size_t any_step(const uint8_t *s, size_t len, size_t sp) {
+    uint8_t b = s[sp];
+    if (b < 0x80u) return b == (uint8_t)'\n' ? 0 : 1;
+    uint32_t cp;
+    return utf8_decode(s, len, sp, &cp);
 }
 
 /* Word character for \b/\B: ASCII definition (same as PCRE2 default). */
@@ -158,19 +202,22 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
                 }
                 break;
 
-            case VLC_OP_ANY:
-                if (sp < subject_len && subject[sp] != (uint8_t)'\n') {
-                    sp++;
+            case VLC_OP_ANY: {
+                size_t n = (sp < subject_len) ? any_step(subject, subject_len, sp) : 0;
+                if (n) {
+                    sp += n;
                     pc++;
                 } else {
                     goto backtrack;
                 }
                 break;
+            }
 
             case VLC_OP_CLASS: {
-                if (sp < subject_len && in->class_id < prog->classes_len &&
-                    ci_class_match(&prog->classes[in->class_id], subject[sp], in->flags & 1)) {
-                    sp++;
+                size_t n = (sp < subject_len && in->class_id < prog->classes_len)
+                    ? class_step(&prog->classes[in->class_id], subject, subject_len, sp, in->flags & 1) : 0;
+                if (n) {
+                    sp += n;
                     pc++;
                 } else {
                     goto backtrack;
@@ -179,204 +226,55 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
             }
 
             case VLC_OP_CHAR_STAR:
-            case VLC_OP_CHAR_PLUS: {
-                size_t start_sp = sp;
-                size_t min_r = (size_t)in->slot;
-                uint8_t ch = in->ch;
-                while (sp < subject_len && ci_char_eq(subject[sp], ch, in->flags & 1)) sp++;
-                if (sp - start_sp < min_r) goto backtrack;
-                bool at_end = (pc + 2 < prog->code_len &&
-                               prog->code[pc + 1].op == VLC_OP_SAVE &&
-                               prog->code[pc + 1].slot == 1 &&
-                               prog->code[pc + 2].op == VLC_OP_MATCH);
-                if (!at_end && sp > start_sp + min_r) {
-                    for (size_t bsp = start_sp + min_r; bsp < sp; bsp++) {
-                        if (stack_top == stack_cap) {
-                            size_t new_cap = stack_cap * 2;
-                            vlc_bt_frame_t *tmp = stack_heap
-                                ? realloc(stack, new_cap * sizeof(vlc_bt_frame_t))
-                                : malloc(new_cap * sizeof(vlc_bt_frame_t));
-                            if (!tmp) {
-                                free_bt_stack(stack, stack_top);
-                                if (stack_heap) free(stack);
-                                if (slots_heap) free(slots);
-                                return VLC_MATCH_ERROR;
-                            }
-                            if (!stack_heap) { memcpy(tmp, stack, stack_top * sizeof(vlc_bt_frame_t)); stack_heap = true; }
-                            stack = tmp; stack_cap = new_cap;
-                        }
-                        size_t *snap = NULL;
-                        if (need_slot_snap) {
-                            snap = malloc(slot_count * sizeof(size_t));
-                            if (!snap) {
-                                free_bt_stack(stack, stack_top);
-                                if (stack_heap) free(stack);
-                                if (slots_heap) free(slots);
-                                return VLC_MATCH_ERROR;
-                            }
-                            memcpy(snap, slots, ovector_size * sizeof(size_t));
-                        }
-                        stack[stack_top++] = (vlc_bt_frame_t){ .pc = pc + 1, .sp = bsp, .saved_slots = snap };
-                    }
-                }
-                pc++;
-                break;
-            }
-
+            case VLC_OP_CHAR_PLUS:
             case VLC_OP_CLASS_STAR:
-            case VLC_OP_CLASS_PLUS: {
-                if (in->class_id >= prog->classes_len) goto backtrack;
-                const vlc_char_class_t *cc = &prog->classes[in->class_id];
-                size_t start_sp = sp;
-                size_t min_r = (size_t)in->slot;
-                while (sp < subject_len && ci_class_match(cc, subject[sp], in->flags & 1)) sp++;
-                if (sp - start_sp < min_r) goto backtrack;
-                bool at_end = (pc + 2 < prog->code_len &&
-                               prog->code[pc + 1].op == VLC_OP_SAVE &&
-                               prog->code[pc + 1].slot == 1 &&
-                               prog->code[pc + 2].op == VLC_OP_MATCH);
-                if (!at_end && sp > start_sp + min_r) {
-                    for (size_t bsp = start_sp + min_r; bsp < sp; bsp++) {
-                        if (stack_top == stack_cap) {
-                            size_t new_cap = stack_cap * 2;
-                            vlc_bt_frame_t *tmp = stack_heap
-                                ? realloc(stack, new_cap * sizeof(vlc_bt_frame_t))
-                                : malloc(new_cap * sizeof(vlc_bt_frame_t));
-                            if (!tmp) {
-                                free_bt_stack(stack, stack_top);
-                                if (stack_heap) free(stack);
-                                if (slots_heap) free(slots);
-                                return VLC_MATCH_ERROR;
-                            }
-                            if (!stack_heap) { memcpy(tmp, stack, stack_top * sizeof(vlc_bt_frame_t)); stack_heap = true; }
-                            stack = tmp; stack_cap = new_cap;
-                        }
-                        size_t *snap = NULL;
-                        if (need_slot_snap) {
-                            snap = malloc(slot_count * sizeof(size_t));
-                            if (!snap) {
-                                free_bt_stack(stack, stack_top);
-                                if (stack_heap) free(stack);
-                                if (slots_heap) free(slots);
-                                return VLC_MATCH_ERROR;
-                            }
-                            memcpy(snap, slots, ovector_size * sizeof(size_t));
-                        }
-                        stack[stack_top++] = (vlc_bt_frame_t){ .pc = pc + 1, .sp = bsp, .saved_slots = snap };
-                    }
-                }
-                pc++;
-                break;
-            }
-
+            case VLC_OP_CLASS_PLUS:
             case VLC_OP_ANY_STAR:
-            case VLC_OP_ANY_PLUS: {
-                size_t start_sp = sp;
-                size_t min_r = (size_t)in->slot;
-                if (sp < subject_len) {
-                    const uint8_t *nl = memchr(subject + sp, '\n', subject_len - sp);
-                    sp = nl ? (size_t)(nl - subject) : subject_len;
-                }
-                if (sp - start_sp < min_r) goto backtrack;
-                bool at_end = (pc + 2 < prog->code_len &&
-                               prog->code[pc + 1].op == VLC_OP_SAVE &&
-                               prog->code[pc + 1].slot == 1 &&
-                               prog->code[pc + 2].op == VLC_OP_MATCH);
-                if (!at_end && sp > start_sp + min_r) {
-                    for (size_t bsp = start_sp + min_r; bsp < sp; bsp++) {
-                        if (stack_top == stack_cap) {
-                            size_t new_cap = stack_cap * 2;
-                            vlc_bt_frame_t *tmp = stack_heap
-                                ? realloc(stack, new_cap * sizeof(vlc_bt_frame_t))
-                                : malloc(new_cap * sizeof(vlc_bt_frame_t));
-                            if (!tmp) {
-                                free_bt_stack(stack, stack_top);
-                                if (stack_heap) free(stack);
-                                if (slots_heap) free(slots);
-                                return VLC_MATCH_ERROR;
-                            }
-                            if (!stack_heap) { memcpy(tmp, stack, stack_top * sizeof(vlc_bt_frame_t)); stack_heap = true; }
-                            stack = tmp; stack_cap = new_cap;
-                        }
-                        size_t *snap = NULL;
-                        if (need_slot_snap) {
-                            snap = malloc(slot_count * sizeof(size_t));
-                            if (!snap) {
-                                free_bt_stack(stack, stack_top);
-                                if (stack_heap) free(stack);
-                                if (slots_heap) free(slots);
-                                return VLC_MATCH_ERROR;
-                            }
-                            memcpy(snap, slots, ovector_size * sizeof(size_t));
-                        }
-                        stack[stack_top++] = (vlc_bt_frame_t){ .pc = pc + 1, .sp = bsp, .saved_slots = snap };
-                    }
-                }
-                pc++;
-                break;
-            }
-
-            case VLC_OP_CHAR_REPEAT: {
-                size_t start_sp = sp;
-                size_t min_r = (size_t)(in->slot >> 16);
-                size_t max_r = (size_t)(in->slot & 0xFFFFu);
-                size_t limit = (subject_len - sp < max_r) ? (sp + (subject_len - sp)) : (sp + max_r);
-                uint8_t ch = in->ch;
-                while (sp < limit && ci_char_eq(subject[sp], ch, in->flags & 1)) sp++;
-                if (sp - start_sp < min_r) goto backtrack;
-                bool at_end = (pc + 2 < prog->code_len &&
-                               prog->code[pc + 1].op == VLC_OP_SAVE &&
-                               prog->code[pc + 1].slot == 1 &&
-                               prog->code[pc + 2].op == VLC_OP_MATCH);
-                if (!at_end && sp > start_sp + min_r) {
-                    for (size_t bsp = start_sp + min_r; bsp < sp; bsp++) {
-                        if (stack_top == stack_cap) {
-                            size_t new_cap = stack_cap * 2;
-                            vlc_bt_frame_t *tmp = stack_heap
-                                ? realloc(stack, new_cap * sizeof(vlc_bt_frame_t))
-                                : malloc(new_cap * sizeof(vlc_bt_frame_t));
-                            if (!tmp) {
-                                free_bt_stack(stack, stack_top);
-                                if (stack_heap) free(stack);
-                                if (slots_heap) free(slots);
-                                return VLC_MATCH_ERROR;
-                            }
-                            if (!stack_heap) { memcpy(tmp, stack, stack_top * sizeof(vlc_bt_frame_t)); stack_heap = true; }
-                            stack = tmp; stack_cap = new_cap;
-                        }
-                        size_t *snap = NULL;
-                        if (need_slot_snap) {
-                            snap = malloc(slot_count * sizeof(size_t));
-                            if (!snap) {
-                                free_bt_stack(stack, stack_top);
-                                if (stack_heap) free(stack);
-                                if (slots_heap) free(slots);
-                                return VLC_MATCH_ERROR;
-                            }
-                            memcpy(snap, slots, ovector_size * sizeof(size_t));
-                        }
-                        stack[stack_top++] = (vlc_bt_frame_t){ .pc = pc + 1, .sp = bsp, .saved_slots = snap };
-                    }
-                }
-                pc++;
-                break;
-            }
-
+            case VLC_OP_ANY_PLUS:
+            case VLC_OP_CHAR_REPEAT:
             case VLC_OP_CLASS_REPEAT: {
-                if (in->class_id >= prog->classes_len) goto backtrack;
-                const vlc_char_class_t *cc = &prog->classes[in->class_id];
-                size_t start_sp = sp;
-                size_t min_r = (size_t)(in->slot >> 16);
-                size_t max_r = (size_t)(in->slot & 0xFFFFu);
-                size_t limit = (subject_len - sp < max_r) ? (sp + (subject_len - sp)) : (sp + max_r);
-                while (sp < limit && ci_class_match(cc, subject[sp], in->flags & 1)) sp++;
-                if (sp - start_sp < min_r) goto backtrack;
+                /* Greedy repetition of a single atom. Counts and positions are in
+                 * characters: a class or '.' consumes a whole UTF-8 sequence. */
+                const bool ci = (in->flags & 1) != 0;
+                const vlc_char_class_t *cc = NULL;
+                int kind;   /* 0 = byte, 1 = class, 2 = any */
+                size_t min_r, max_r;
+                if (in->op == VLC_OP_CHAR_STAR || in->op == VLC_OP_CHAR_PLUS || in->op == VLC_OP_CHAR_REPEAT) kind = 0;
+                else if (in->op == VLC_OP_ANY_STAR || in->op == VLC_OP_ANY_PLUS) kind = 2;
+                else {
+                    kind = 1;
+                    if (in->class_id >= prog->classes_len) goto backtrack;
+                    cc = &prog->classes[in->class_id];
+                }
+                if (in->op == VLC_OP_CHAR_REPEAT || in->op == VLC_OP_CLASS_REPEAT) {
+                    min_r = (size_t)(in->slot >> 16);
+                    max_r = (size_t)(in->slot & 0xFFFFu);
+                } else {
+                    min_r = (size_t)in->slot;
+                    max_r = (size_t)-1;
+                }
+                const uint8_t ch = in->ch;
+                size_t min_pos = sp;   /* position after min_r characters */
+                size_t cnt = 0;
+                while (cnt < max_r && sp < subject_len) {
+                    size_t n;
+                    if (kind == 0) n = ci_char_eq(subject[sp], ch, ci) ? 1 : 0;
+                    else if (kind == 1) n = class_step(cc, subject, subject_len, sp, ci);
+                    else n = any_step(subject, subject_len, sp);
+                    if (n == 0) break;
+                    sp += n;
+                    cnt++;
+                    if (cnt == min_r) min_pos = sp;
+                }
+                if (cnt < min_r) goto backtrack;
                 bool at_end = (pc + 2 < prog->code_len &&
                                prog->code[pc + 1].op == VLC_OP_SAVE &&
                                prog->code[pc + 1].slot == 1 &&
                                prog->code[pc + 2].op == VLC_OP_MATCH);
-                if (!at_end && sp > start_sp + min_r) {
-                    for (size_t bsp = start_sp + min_r; bsp < sp; bsp++) {
+                if (!at_end && sp > min_pos) {
+                    /* one backtrack frame per character boundary in [min_pos, sp) */
+                    size_t bsp = min_pos;
+                    while (bsp < sp) {
                         if (stack_top == stack_cap) {
                             size_t new_cap = stack_cap * 2;
                             vlc_bt_frame_t *tmp = stack_heap
@@ -403,6 +301,8 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
                             memcpy(snap, slots, ovector_size * sizeof(size_t));
                         }
                         stack[stack_top++] = (vlc_bt_frame_t){ .pc = pc + 1, .sp = bsp, .saved_slots = snap };
+                        bsp++;
+                        while (bsp < sp && (subject[bsp] & 0xC0u) == 0x80u) bsp++;
                     }
                 }
                 pc++;
@@ -624,6 +524,11 @@ int vlc_vm_exec(const vlc_bytecode_prog_t *prog,
         return VLC_MATCH_ERROR;
     }
 
+    /* start_offset must fall on a UTF-8 character boundary */
+    if (start_offset < subject_len && (subject[start_offset] & 0xC0u) == 0x80u) {
+        return VLC_MATCH_ERROR;
+    }
+
     if (prog->needs_ast_fallback) {
         return vlc_ast_match_fallback(prog->ast_root, subject, subject_len,
                                       start_offset, ovector, ovector_size);
@@ -670,13 +575,25 @@ int vlc_vm_exec(const vlc_bytecode_prog_t *prog,
         } else if (in->op == VLC_OP_CLASS_PLUS && in->class_id < prog->classes_len) {
             const vlc_char_class_t *cc = &prog->classes[in->class_id];
             size_t pos = start_offset;
+            const uint8_t *tab = cc->tab;
             while (pos < subject_len) {
-                while (pos < subject_len && !class_matches_byte(cc, subject[pos])) pos++;
+                size_t n;
+                /* find the first character of the class */
+                while (pos < subject_len) {
+                    uint8_t t = tab[subject[pos]];
+                    if (t == 1) break;
+                    if (t == 2 && class_step(cc, subject, subject_len, pos, false) != 0) break;
+                    pos++;
+                }
                 if (pos >= subject_len) return VLC_MATCH_NOMATCH;
-                size_t s0 = pos;
-                pos++;
-                while (pos < subject_len && class_matches_byte(cc, subject[pos])) pos++;
-                if (pos - s0 >= min_r) {
+                size_t s0 = pos, cnt = 0;
+                while (pos < subject_len) {
+                    uint8_t t = tab[subject[pos]];
+                    if (t == 1) { pos++; cnt++; }
+                    else if (t == 2 && (n = class_step(cc, subject, subject_len, pos, false)) != 0) { pos += n; cnt++; }
+                    else break;
+                }
+                if (cnt >= min_r) {
                     if (ovector_size > 0) ovector[0] = s0;
                     if (ovector_size > 1) ovector[1] = pos;
                     for (size_t k = 2; k < ovector_size; k++) ovector[k] = (size_t)-1;
@@ -700,6 +617,8 @@ int vlc_vm_exec(const vlc_bytecode_prog_t *prog,
             while (pos < subject_len && !(bm[subject[pos] >> 3] & (uint8_t)(1u << (subject[pos] & 7u)))) pos++;
             if (pos >= subject_len) break;
         }
+
+        if (pos < subject_len && (subject[pos] & 0xC0u) == 0x80u) { pos++; continue; }
 
         int rc = run_from_pos(prog, subject, subject_len, pos, ovector, ovector_size);
         if (rc != VLC_MATCH_NOMATCH) {

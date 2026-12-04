@@ -10,7 +10,7 @@
 
 static int run_pcre2(const char *pat, const char *subj, size_t subj_len, size_t *out_ov, size_t ov_pairs) {
     int errcode = 0; PCRE2_SIZE erroff = 0;
-    pcre2_code *re = pcre2_compile((PCRE2_SPTR)pat, PCRE2_ZERO_TERMINATED, 0, &errcode, &erroff, NULL);
+    pcre2_code *re = pcre2_compile((PCRE2_SPTR)pat, PCRE2_ZERO_TERMINATED, PCRE2_UTF, &errcode, &erroff, NULL);
     if (!re) return -99;
     pcre2_match_data *md = pcre2_match_data_create(ov_pairs, NULL);
     int rc = pcre2_match(re, (PCRE2_SPTR)subj, subj_len, 0, 0, md, NULL);
@@ -95,6 +95,19 @@ int main(void) {
     check_pair("a(b*?)c", "abbbc");
     check_pair("[a-c]+", "123abcXYZ");
     check_pair("^hello", "hello world");
+    /* UTF-8: literals, '.', classes and repetitions work on whole characters */
+    check_pair("caff\xC3\xA8", "un caff\xC3\xA8 caldo");
+    check_pair("\xC3\xA8+x", "\xC3\xA8\xC3\xA8x");
+    check_pair("a.c", "a\xE6\x97\xA5" "c");
+    check_pair("a.{2}c", "a\xE6\x97\xA5\xE6\x9C\xAC" "c");
+    check_pair(".+\xE8\xAA\x9E", "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E");
+    check_pair("[\xC3\xA0-\xC3\xB9]+", "caff\xC3\xA8 pi\xC3\xB9");
+    check_pair("[^a]+", "\xE6\x97\xA5\xE6\x9C\xAC" "a");
+    check_pair("\\W+", "\xE6\x97\xA5 x");
+    check_pair("\\w+", "\xE6\x97\xA5x");
+    check_pair("[\\x{100}-\\x{10FFFF}]+", "a\xC4\x80\xF0\x9F\x98\x80" "b");
+    check_pair("\\xe8+", "\xC3\xA8\xC3\xA8");
+    check_pair("(.)(.)", "\xE6\x97\xA5\xE6\x9C\xAC");
     /* ancore: ^ \A \z $ \Z non sono multilinea */
     check_pair("^b", "a\nb");
     check_pair("\\Ab", "a\nb");

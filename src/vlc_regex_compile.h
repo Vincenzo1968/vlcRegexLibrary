@@ -33,6 +33,7 @@ extern "C" {
 
 #define VLC_MAX_LITERAL_PREFIX 32
 #define VLC_MAX_MARKS 32
+#define VLC_MAX_CLASS_RANGES 64
 
 typedef enum {
     VLC_OP_NOP = 0,
@@ -61,9 +62,18 @@ typedef enum {
     VLC_OP_MATCH
 } vlc_op_t;
 
+/* Character class over Unicode code points (the VM works on UTF-8 subjects):
+ * - bits: members below U+0080 (bit n = code point n);
+ * - ranges: nranges inclusive [lo,hi] pairs of code points >= U+0080;
+ * - negated: complements the membership test (valid characters only). */
 typedef struct {
     uint32_t bits[8];
     bool negated;
+    const uint32_t *ranges;
+    uint32_t nranges;
+    /* Lookup by first byte: 1 = ASCII member, 0 = ASCII non-member,
+     * 2 = byte >= 0x80 (multi-byte character: ranges must be consulted). */
+    uint8_t tab[256];
 } vlc_char_class_t;
 
 typedef struct {
