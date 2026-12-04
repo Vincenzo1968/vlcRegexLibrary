@@ -190,15 +190,7 @@ else
 fi
 echo
 
-if [ "$FAST_MODE" -eq 1 ]; then
-  if [ -x "./tests/test_diff_pcre2" ]; then
-    run_vg "test_diff_pcre2 (VM + fuzzing)" 1 libtool --mode=execute ./tests/test_diff_pcre2
-  fi
-  echo "============================================================"
-  echo "RIEPILOGO VALGRIND (FAST): $pass passati, $fail falliti"
-  [ "$fail" -eq 0 ]
-  exit $?
-fi
+
 
 echo "=== 1. TEST VALIDI + ROUNDTRIP CON VALGRIND ===" 
 for r in "${valid_regexes[@]}"; do
@@ -343,5 +335,9 @@ run_vg "ittore unicode > 4 cifre" 0 "$ITTORE" "$tmpdir/bad5.txt"
 
 echo
 echo "============================================================"
+if [ -x "./tests/test_diff_pcre2" ]; then
+  run_vg "test_diff_pcre2 (VM + fuzzing)" 1 libtool --mode=execute ./tests/test_diff_pcre2
+fi
+
 echo "RIEPILOGO VALGRIND: $pass passati, $fail falliti"
 [ "$fail" -eq 0 ]

@@ -10,7 +10,7 @@ Built with **Flex**, **Bison**, and **GNU Autotools / Libtool**, it compiles int
 * **Full UTF-8 & Unicode Support**: Native UTF-8 decoding, Unicode general categories, special PCRE2 properties (`\p{Any}`, `\p{Xan}`, `\p{Xps}`, `\p{Xsp}`, `\p{Xuc}`, `\p{Xwd}`, `\p{Lc}`), scripts, blocks (`\p{...}`, `\P{...}`, `\p{^...}`), and normalized codepoint representation (`\x{...}`, `\o{...}`, `\N{U+...}`).
 * **Binary-Safe Parsing**: Handles patterns with embedded NUL bytes (`\0`) via explicit length-based input (`vlcregex_parse(pattern, len, ...)`).
 * **Arena-Based Memory Management**: Fast allocation and single-call cleanup (`vlcregex_ast_free`), verified with Valgrind for zero memory leaks.
-* **Bytecode Compiler & Optimized VM**: Compiles AST nodes into compact bytecode with literal `memchr` fast-skip, 256-bit start-byte bitmaps, character-class deduplication, zero-allocation backtrack frames, and specialized repetition opcodes (`CHAR_PLUS`, `CLASS_PLUS`, `ANY_PLUS`, `*_STAR`, `*_REPEAT`).
+* **Bytecode Compiler & Optimized VM**: Compiles AST nodes into compact bytecode with literal `memchr` prefix fast-skip, trailing required-character quick-reject (preventing quadratic backtracking on `.*x`), 256-bit start-byte bitmaps, character-class deduplication, zero-allocation backtrack frames, specialized repetition opcodes (`CHAR_PLUS`, `CLASS_PLUS`, `ANY_PLUS`, `*_STAR`, `*_REPEAT`), and native VM execution for possessive quantifiers (`*+`, `++`, `?+`, `{m,n}+`), atomic groups (`(?>...)`), fixed-length lookarounds (`(?=...)`, `(?!...)`, `(?<=...)`, `(?<!...)`), backreferences (`\1`, `\g{n}`, `\g{-n}`), Unicode properties (`\p{...}`, `\P{...}`), and full non-ASCII case folding (`(?i)`).
 * **Structured Error Reporting**: Thread-safe, reentrant scanner and parser returning exact line/column spans and descriptive error messages without writing to `stderr`.
 
 ## PCRE2 Compatibility & Extensions
@@ -32,7 +32,7 @@ Syntax alignment and benchmark comparisons target **PCRE2 10.42**.
 * `examples/` — Sample CLI applications built on top of `libvlcregex`:
   * `retoit` (*Regexp to Italian*): Translates regular expressions into human-readable Italian explanations.
   * `ittore` (*Italian to Regexp*): Reconstructs regular expressions from structured Italian descriptions.
-* `tests/` — Unit tests verifying AST generation, binary inputs, and memory safety.
+* `tests/` — Unit tests and PCRE2 differential fuzzing suite verifying AST generation, bytecode VM execution, binary inputs, and memory safety.
 
 ## Building and Installing
 
