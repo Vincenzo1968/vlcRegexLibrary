@@ -34,6 +34,7 @@ extern "C" {
 #define VLC_MAX_LITERAL_PREFIX 32
 #define VLC_MAX_MARKS 32
 #define VLC_MAX_CLASS_RANGES 64
+#define VLC_MAX_BT_MARKS 64
 
 typedef enum {
     VLC_OP_NOP = 0,
@@ -59,6 +60,11 @@ typedef enum {
     VLC_OP_MARK,          /* slot = registro: memorizza sp all'inizio di un'iterazione */
     VLC_OP_LOOP_BACK,     /* target = inizio ciclo; esce se l'iterazione non ha consumato nulla */
     VLC_OP_WORD_BOUNDARY, /* \b (ch='b') or \B (ch='B'): zero-width word boundary */
+    VLC_OP_BT_SAVE,
+    VLC_OP_BT_CUT,
+    VLC_OP_LOOK_START,
+    VLC_OP_LOOK_END,
+    VLC_OP_LOOKBEHIND,
     VLC_OP_MATCH
 } vlc_op_t;
 
@@ -106,9 +112,12 @@ typedef struct {
     bool anchored_bol;
     bool case_insensitive;   /* compile-time state: (?i) in effect */
     bool has_ci;             /* any instruction has flags & 1 (post-pass) */
+    uint8_t required_char;
+    bool has_required_char;
 
     uint32_t capture_count;
     uint32_t mark_count;
+    uint32_t bt_mark_count;
     bool needs_ast_fallback;
     bool compile_error;
 } vlc_bytecode_prog_t;

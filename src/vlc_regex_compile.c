@@ -358,6 +358,40 @@ static void patch_target(vlc_bytecode_prog_t *p, int32_t insn_idx, int32_t new_t
     p->code[insn_idx].target = new_target;
 }
 
+static bool node_nullable(const nodeType *n);
+static bool extract_required_char(const nodeType *n, uint8_t *b) {
+    if (!n) return false;
+    if (get_node_byte(n, b)) return true;
+    if (n->type != typeOpr) return false;
+    if (n->type1 == AST_CONCATENATION && n->u.opr.nops == 2)
+        return extract_required_char(n->u.opr.op[1], b) || (node_nullable(n->u.opr.op[1]) && extract_required_char(n->u.opr.op[0], b));
+    if (n->type1 == AST_GROUP || n->type1 == AST_NAMED_GROUP || n->type1 == AST_NONCAP_GROUP || n->type1 == AST_ATOMIC_GROUP)
+        return n->u.opr.nops >= 1 && extract_required_char(n->u.opr.op[n->u.opr.nops - 1], b);
+    if (n->type1 == AST_PLUS || n->type1 == AST_LAZY_PLUS || n->type1 == AST_POSSESSIVE_PLUS)
+        return n->u.opr.nops >= 1 && extract_required_char(n->u.opr.op[0], b);
+    if ((n->type1 == AST_REPRANGE || n->type1 == AST_LAZY_REPRANGE || n->type1 == AST_POSSESSIVE_REPRANGE) && n->u.opr.nops == 3 && n->u.opr.op[0]->u.con.value.iVal >= 1)
+        return extract_required_char(n->u.opr.op[2], b);
+    return false;
+}
+static int fixed_cp_length(const nodeType *n) {
+    if (!n) return 0;
+    if (n->type == typeCon) {
+        if (n->type1 == AST_EMPTY || n->type1 == AST_INLINE_FLAGS || (n->type1 >= AST_ANCHOR_BEGIN && n->type1 <= AST_ANCHOR_STR_END_NL)) return 0;
+        if (n->type1 == AST_SPECIALCHAR) { unsigned char c = (unsigned char)n->u.con.value.cVal; return (c=='b'||c=='B'||c=='<'||c=='>') ? 0 : ((c=='X'||c=='R') ? -1 : 1); }
+        return (n->type1 == AST_BACKREF || n->type1 == AST_RECURSE) ? -1 : 1;
+    }
+    if (n->type1 == AST_CONCATENATION) { int a = fixed_cp_length(n->u.opr.op[0]), b = fixed_cp_length(n->u.opr.op[1]); return (a<0||b<0) ? -1 : a+b; }
+    if (n->type1 == AST_OR) { int a = fixed_cp_length(n->u.opr.op[0]), b = fixed_cp_length(n->u.opr.op[1]); return (a>=0 && a==b) ? a : -1; }
+    if (n->type1 == AST_GROUP || n->type1 == AST_NAMED_GROUP || n->type1 == AST_NONCAP_GROUP || n->type1 == AST_ATOMIC_GROUP) return fixed_cp_length(n->u.opr.op[n->u.opr.nops - 1]);
+    if (n->type1 == AST_FLAGS_GROUP) return fixed_cp_length(n->u.opr.op[1]);
+    if (n->type1 == AST_POSITIVE_SET || n->type1 == AST_NEGATIVE_SET) return 1;
+    if (n->type1 == AST_REPRANGE || n->type1 == AST_LAZY_REPRANGE || n->type1 == AST_POSSESSIVE_REPRANGE) {
+        int lo = n->u.opr.op[0]->u.con.value.iVal, hi = n->u.opr.op[1]->u.con.value.iVal;
+        int sub = (lo == hi) ? fixed_cp_length(n->u.opr.op[2]) : -1;
+        return (sub < 0) ? -1 : lo * sub;
+    }
+    return -1;
+}
 static bool emit_node(vlc_bytecode_prog_t *p, const nodeType *node);
 
 static bool try_emit_atom_repeat(vlc_bytecode_prog_t *p, const nodeType *child, int min_r) {
@@ -597,6 +631,39 @@ static bool emit_node(vlc_bytecode_prog_t *p, const nodeType *node) {
         case AST_LAZY_QUESTION: return emit_repeat(p, node->u.opr.op[0], 0, 1, false);
         case AST_REPRANGE: return emit_repeat(p, node->u.opr.op[2], node->u.opr.op[0]->u.con.value.iVal, node->u.opr.op[1]->u.con.value.iVal, true);
         case AST_LAZY_REPRANGE: return emit_repeat(p, node->u.opr.op[2], node->u.opr.op[0]->u.con.value.iVal, node->u.opr.op[1]->u.con.value.iVal, false);
+        case AST_POSSESSIVE_STAR: case AST_POSSESSIVE_PLUS:
+        case AST_POSSESSIVE_QUESTION: case AST_POSSESSIVE_REPRANGE: {
+            if (p->bt_mark_count >= VLC_MAX_BT_MARKS) { p->compile_error = true; return false; }
+            uint32_t reg = p->bt_mark_count++;
+            if (emit_insn(p, VLC_OP_BT_SAVE, -1, reg, 0, 0) < 0) return false;
+            bool ok = (node->type1 == AST_POSSESSIVE_STAR) ? emit_repeat(p, node->u.opr.op[0], 0, -1, true)
+                    : (node->type1 == AST_POSSESSIVE_PLUS) ? emit_repeat(p, node->u.opr.op[0], 1, -1, true)
+                    : (node->type1 == AST_POSSESSIVE_QUESTION) ? emit_repeat(p, node->u.opr.op[0], 0, 1, true)
+                    : emit_repeat(p, node->u.opr.op[2], node->u.opr.op[0]->u.con.value.iVal, node->u.opr.op[1]->u.con.value.iVal, true);
+            return ok && emit_insn(p, VLC_OP_BT_CUT, -1, reg, 0, 0) >= 0;
+        }
+        case AST_ATOMIC_GROUP: {
+            if (p->bt_mark_count >= VLC_MAX_BT_MARKS) { p->compile_error = true; return false; }
+            uint32_t reg = p->bt_mark_count++; bool saved_ci = p->case_insensitive;
+            if (emit_insn(p, VLC_OP_BT_SAVE, -1, reg, 0, 0) < 0) return false;
+            bool ok = emit_node(p, node->u.opr.op[node->u.opr.nops - 1]);
+            p->case_insensitive = saved_ci;
+            return ok && emit_insn(p, VLC_OP_BT_CUT, -1, reg, 0, 0) >= 0;
+        }
+        case AST_POSITIVE_LOOKAHEAD: case AST_NEGATIVE_LOOKAHEAD:
+        case AST_POSITIVE_LOOKBEHIND: case AST_NEGATIVE_LOOKBEHIND: {
+            bool is_neg = (node->type1 == AST_NEGATIVE_LOOKAHEAD || node->type1 == AST_NEGATIVE_LOOKBEHIND);
+            bool is_b = (node->type1 == AST_POSITIVE_LOOKBEHIND || node->type1 == AST_NEGATIVE_LOOKBEHIND);
+            int lb = is_b ? fixed_cp_length(node->u.opr.op[0]) : 0;
+            if (lb < 0 || p->bt_mark_count >= VLC_MAX_BT_MARKS) { p->compile_error = true; return false; }
+            uint32_t reg = p->bt_mark_count++, packed = ((is_neg ? 1u : 0u) << 16) | reg;
+            int32_t st = emit_insn(p, VLC_OP_LOOK_START, -1, packed, 0, 0);
+            if (st < 0 || (is_b && lb > 0 && emit_insn(p, VLC_OP_LOOKBEHIND, -1, (uint32_t)lb, 0, 0) < 0)) return false;
+            bool saved_ci = p->case_insensitive, ok = emit_node(p, node->u.opr.op[0]);
+            p->case_insensitive = saved_ci;
+            if (!ok || emit_insn(p, VLC_OP_LOOK_END, -1, packed, 0, 0) < 0) return false;
+            patch_target(p, st, (int32_t)p->code_len); return true;
+        }
         case AST_FLAGS_GROUP: {
             const nodeType *flags_node = node->u.opr.op[0];
             const nodeType *body = node->u.opr.op[1];
@@ -631,6 +698,7 @@ vlc_bytecode_prog_t *vlc_regex_compile_ast(AstArena *arena, const nodeType *ast_
         prog->literal_prefix_len = 0;
         prog->has_start_bitmap = false;
     }
+    uint8_t rb = 0; if (!prog->has_ci && extract_required_char(ast_root, &rb)) { prog->required_char = rb; prog->has_required_char = true; }
     return prog->compile_error ? NULL : prog;
 }
 
