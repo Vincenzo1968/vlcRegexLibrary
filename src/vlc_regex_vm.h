@@ -39,7 +39,7 @@ int vlcregex_exec(const vlcregex_t *re,
                   const char *subject,
                   size_t subject_len,
                   size_t start_offset,
-                  int *ovector,
+                  size_t *ovector,
                   size_t ovector_size);
 
 int vlcregex_capture_count(const vlcregex_t *re);
@@ -65,7 +65,7 @@ int vlc_vm_exec(const vlc_bytecode_prog_t *prog,
                 const uint8_t *subject,
                 size_t subject_len,
                 size_t start_offset,
-                int *ovector,
+                size_t *ovector,
                 size_t ovector_size);
 
 #ifdef __cplusplus

@@ -8,7 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static int run_pcre2(const char *pat, const char *subj, size_t subj_len, int *out_ov, size_t ov_pairs) {
+static int run_pcre2(const char *pat, const char *subj, size_t subj_len, size_t *out_ov, size_t ov_pairs) {
     int errcode = 0; PCRE2_SIZE erroff = 0;
     pcre2_code *re = pcre2_compile((PCRE2_SPTR)pat, PCRE2_ZERO_TERMINATED, 0, &errcode, &erroff, NULL);
     if (!re) return -99;
@@ -16,7 +16,7 @@ static int run_pcre2(const char *pat, const char *subj, size_t subj_len, int *ou
     int rc = pcre2_match(re, (PCRE2_SPTR)subj, subj_len, 0, 0, md, NULL);
     if (rc >= 0) {
         PCRE2_SIZE *ov = pcre2_get_ovector_pointer(md);
-        for (size_t i = 0; i < ov_pairs * 2; i++) out_ov[i] = (ov[i] == PCRE2_UNSET) ? -1 : (int)ov[i];
+        for (size_t i = 0; i < ov_pairs * 2; i++) out_ov[i] = ov[i];
     }
     pcre2_match_data_free(md); pcre2_code_free(re);
     return rc;
@@ -24,8 +24,8 @@ static int run_pcre2(const char *pat, const char *subj, size_t subj_len, int *ou
 
 static void check_pair(const char *pat, const char *subj) {
     const size_t ov_pairs = 8;
-    int vlc_ov[16], pcre_ov[16];
-    for (size_t i = 0; i < ov_pairs * 2; i++) { vlc_ov[i] = -1; pcre_ov[i] = -1; }
+    size_t vlc_ov[16], pcre_ov[16];
+    for (size_t i = 0; i < ov_pairs * 2; i++) { vlc_ov[i] = (size_t)-1; pcre_ov[i] = (size_t)-1; }
     int pcre_rc = run_pcre2(pat, subj, strlen(subj), pcre_ov, ov_pairs);
     if (pcre_rc == -99) return;
     RegexAstResult res; RegexError err;
@@ -42,7 +42,7 @@ static void check_pair(const char *pat, const char *subj) {
         if (check_slots > ov_pairs * 2u) check_slots = ov_pairs * 2u;
         for (size_t i = 0; i < check_slots; i++) {
             if (vlc_ov[i] != pcre_ov[i]) {
-                fprintf(stderr, "MISMATCH ovector[%zu]: pat='%s' subj='%s' vlc=%d pcre=%d\n", i, pat, subj, vlc_ov[i], pcre_ov[i]);
+                fprintf(stderr, "MISMATCH ovector[%zu]: pat='%s' subj='%s' vlc=%zu pcre=%zu\n", i, pat, subj, vlc_ov[i], pcre_ov[i]);
                 vlc_bytecode_dump(prog); abort();
             }
         }
@@ -80,14 +80,14 @@ int main(void) {
         RegexError werr;
         const char *wpat = "([a-z]+)-(\\d+)";
         const char *wsub = "id: item-42!";
-        int wov[6] = {-1, -1, -1, -1, -1, -1};
+        size_t wov[6] = {(size_t)-1, (size_t)-1, (size_t)-1, (size_t)-1, (size_t)-1, (size_t)-1};
         vlcregex_t *wre = vlcregex_compile(wpat, strlen(wpat), &werr);
         assert(wre != NULL);
         assert(vlcregex_capture_count(wre) == 2);
         assert(vlcregex_exec(wre, wsub, strlen(wsub), 0, wov, 6) == VLC_MATCH_OK);
-        assert(wov[0] == 4 && wov[1] == 11);
-        assert(wov[2] == 4 && wov[3] == 8);
-        assert(wov[4] == 9 && wov[5] == 11);
+        assert(wov[0] == (size_t)4 && wov[1] == (size_t)11);
+        assert(wov[2] == (size_t)4 && wov[3] == (size_t)8);
+        assert(wov[4] == (size_t)9 && wov[5] == (size_t)11);
         vlcregex_free(wre);
     }
 
