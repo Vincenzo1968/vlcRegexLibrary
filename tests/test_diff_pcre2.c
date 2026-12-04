@@ -125,6 +125,39 @@ int main(void) {
     check_pair("(?:a*)*x", "zaax");
     check_pair("(a?)*?b", "aab");
     check_pair("[A-Za-z\\xC0-\\xD6\\xD9-\\xF6\\xF9-\\xFF]+", "123 Caffè_99");
+    /* possessivi e gruppi atomici */
+    check_pair("a++a", "aaaa");
+    check_pair("a*+a", "aaaa");
+    check_pair("a?+a", "a");
+    check_pair("a{1,3}+a", "aaa");
+    check_pair("(?>a+)a", "aaaa");
+    check_pair("(?>ab|a)b", "ab");
+    check_pair("(?>a|ab)b", "ab");
+    /* lookahead e lookbehind */
+    check_pair("foo(?=bar)", "foobar");
+    check_pair("foo(?=bar)", "foobaz");
+    check_pair("foo(?!bar)", "foobaz");
+    check_pair("foo(?!bar)", "foobar");
+    check_pair("(?<=foo)bar", "foobar");
+    check_pair("(?<!foo)bar", "bazbar");
+    check_pair("(?<!foo)bar", "foobar");
+    check_pair("(?<=\xC3\xA8)x", "caff\xC3\xA8x");
+    check_pair("(?<!\xC3\xA8)x", "caff\xC3\xA8x");
+    /* backreference */
+    check_pair("([a-z]+)-\\1", "abc-abc");
+    check_pair("([a-z]+)-\\1", "abc-abd");
+    check_pair("(a)(b)\\g{-1}\\g{-2}", "abba");
+    check_pair("(?i)([a-z]+)-\\1", "AbC-aBc");
+    /* Unicode properties e (?i) non-ASCII */
+    check_pair("\\p{Lu}+", "ABCdef");
+    check_pair("\\p{Ll}+", "abcDEF");
+    check_pair("\\p{Nd}+", "12345abc");
+    check_pair("\\P{Nd}+", "abc123");
+    check_pair("[\\p{Lu}\\p{Nd}]+", "A1B2c3");
+    check_pair("(?i)\xC3\xA8+", "\xC3\x88\xC3\xA8");
+    check_pair("(?i)[\xC3\xA0-\xC3\xA9]+", "\xC3\x80\xC3\x88\xC3\xA9");
+    /* quick-reject O(N) su .*x */
+    check_pair(".*x", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
     unsigned seed = 20261203u; char pat[256], subj[64];
     for (int i = 0; i < 2000; i++) {
         gen_grammar_regex(pat, sizeof(pat), &seed);
