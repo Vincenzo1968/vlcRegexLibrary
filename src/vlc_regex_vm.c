@@ -432,7 +432,7 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
 
             case VLC_OP_SAVE:
                 if ((size_t)in->slot < ovector_size) {
-                    slots[in->slot] = (int)sp;
+                    slots[in->slot] = sp;
                 }
                 pc++;
                 break;
