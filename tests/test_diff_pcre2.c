@@ -168,6 +168,12 @@ int main(void) {
     check_pair("\\p{Nd}+", "12345abc");
     check_pair("\\P{Nd}+", "abc123");
     check_pair("[\\p{Lu}\\p{Nd}]+", "A1B2c3");
+    check_pair("\\p{Latin}+", "Caffè123");
+    check_pair("\\P{Latin}+", "123Caffè");
+    check_pair("\\p{Greek}+", "\xCE\xB1\xCE\xB2\xCE\xB3" "abc");
+    check_pair("\\p{InBasic_Latin}+", "Hello\xC3\xA8");
+    check_pair("\\P{InBasic_Latin}+", "Hello\xC3\xA8");
+    check_pair("[\\p{Latin}\\p{InCyrillic}]+", "abc\xD0\x94!");
     check_pair("(?i)\xC3\xA8+", "\xC3\x88\xC3\xA8");
     check_pair("(?i)[\xC3\xA0-\xC3\xA9]+", "\xC3\x80\xC3\x88\xC3\xA9");
     /* quick-reject O(N) su .*x */

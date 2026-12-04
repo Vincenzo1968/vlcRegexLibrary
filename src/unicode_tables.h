@@ -181,4 +181,5 @@ const UnicodeBlockInfo *findUnicodeBlock(const char *name);
 #include <stdbool.h>
 uint32_t unicode_case_fold(uint32_t cp);
 bool unicode_prop_match(int prop_id, uint32_t cp);
+int unicode_script_id(const char *name);
 #endif // UNICODE_TABLES_H

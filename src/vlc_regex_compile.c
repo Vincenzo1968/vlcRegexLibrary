@@ -180,6 +180,27 @@ static bool collect_set_bits(const nodeType *node, uint8_t bits[32], rng_t *g) {
         if (!g || g->np >= VLC_MAX_CLASS_PROPS) return false;
         g->p[g->np++] = pid; return true;
     }
+    if (node->type == typeCon && (node->type1 == AST_UNICODE_SCRIPT || node->type1 == AST_UNICODE_SCRIPT_NEG)) {
+        int sid = unicode_script_id(node->u.con.value.strVal);
+        if (sid < 0) return false;
+        if (node->type1 == AST_UNICODE_SCRIPT_NEG) sid = -sid;
+        for (uint32_t c = 0; c < 0x80u; c++) if (unicode_prop_match(sid, c)) set_bit(bits, (uint8_t)c);
+        if (!g || g->np >= VLC_MAX_CLASS_PROPS) return false;
+        g->p[g->np++] = sid; return true;
+    }
+    if (node->type == typeCon && (node->type1 == AST_UNICODE_BLOCK || node->type1 == AST_UNICODE_BLOCK_NEG)) {
+        const UnicodeBlockInfo *bi = findUnicodeBlock(node->u.con.value.strVal);
+        if (!bi) return false;
+        uint32_t lo = (uint32_t)strtoul(bi->from + 2, NULL, 16), hi = (uint32_t)strtoul(bi->to + 2, NULL, 16);
+        if (node->type1 == AST_UNICODE_BLOCK) {
+            for (uint32_t c = lo; c <= hi && c < 0x80u; c++) set_bit(bits, (uint8_t)c);
+            return (hi < 0x80u) ? true : rng_add(g, lo < 0x80u ? 0x80u : lo, hi);
+        } else {
+            for (uint32_t c = 0; c < 0x80u; c++) if (c < lo || c > hi) set_bit(bits, (uint8_t)c);
+            if (lo > 0x80u && !rng_add(g, 0x80u, lo - 1u)) return false;
+            return (hi >= 0x10FFFFu) ? true : rng_add(g, hi < 0x80u ? 0x80u : (hi + 1u), 0x10FFFFu);
+        }
+    }
     switch (node->type1) {
         case AST_POSIX_DIGIT: case AST_POSIX_LOWER: case AST_POSIX_UPPER:
         case AST_POSIX_ALPHA: case AST_POSIX_ALNUM: case AST_POSIX_WORD:
@@ -611,6 +632,19 @@ static bool emit_node(vlc_bytecode_prog_t *p, const nodeType *node) {
             }
             case AST_UNICODE_PROP:
                 return emit_insn(p, VLC_OP_UPROP, -1, (uint32_t)(int32_t)node->u.con.value.iVal, 0, 0) >= 0;
+            case AST_UNICODE_SCRIPT:
+            case AST_UNICODE_SCRIPT_NEG: {
+                int sid = unicode_script_id(node->u.con.value.strVal);
+                if (sid < 0) { p->compile_error = true; return false; }
+                if (node->type1 == AST_UNICODE_SCRIPT_NEG) sid = -sid;
+                return emit_insn(p, VLC_OP_UPROP, -1, (uint32_t)(int32_t)sid, 0, 0) >= 0;
+            }
+            case AST_UNICODE_BLOCK:
+            case AST_UNICODE_BLOCK_NEG: {
+                uint8_t bits[32] = {0}; rng_t g; g.n = 0; g.np = 0;
+                if (!collect_set_bits(node, bits, &g)) { p->compile_error = true; return false; }
+                return emit_insn(p, VLC_OP_CLASS, -1, 0, add_char_class_r(p, bits, false, &g), 0) >= 0;
+            }
             default: { fprintf(stderr, "UNSUPPORTED AST NODE: type=%d type1=%d\n", (int)node->type, node->type1); p->needs_ast_fallback = true; } return true;
         }
     }
