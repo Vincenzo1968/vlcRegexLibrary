@@ -49,6 +49,19 @@ static bool fill_special_shorthand(uint8_t bits[32], unsigned char c, bool *out_
     }
 }
 
+/* Apply inline flag string to case-insensitive state. Handles "i", "-i",
+   "im-s", "i-i" (last occurrence wins). */
+static bool apply_icase_flag(const char *flags, bool current) {
+    if (!flags) return current;
+    bool result = current, neg = false;
+    for (const char *p = flags; *p; p++) {
+        if (*p == '-') { neg = true; continue; }
+        if (*p == 'i') result = !neg;
+        neg = false;
+    }
+    return result;
+}
+
 static bool get_node_byte_ctx(const nodeType *node, uint8_t *out_b, bool in_set) {
     if (!node || node->type != typeCon) return false;
     if (node->type1 == AST_SPECIALCHAR) {
@@ -253,7 +266,7 @@ static int32_t emit_insn(vlc_bytecode_prog_t *p, vlc_op_t op, int32_t target, ui
         p->code = new_code; p->code_cap = new_cap;
     }
     int32_t idx = (int32_t)p->code_len;
-    p->code[p->code_len++] = (vlc_insn_t){ .op = op, .target = target, .slot = slot, .class_id = class_id, .ch = ch };
+    p->code[p->code_len++] = (vlc_insn_t){ .op = op, .target = target, .slot = slot, .class_id = class_id, .ch = ch, .flags = p->case_insensitive ? 1 : 0 };
     return idx;
 }
 
@@ -463,6 +476,11 @@ static bool emit_node(vlc_bytecode_prog_t *p, const nodeType *node) {
                 uint8_t bits[32] = {0}; fill_posix_bits(bits, node->type1);
                 return emit_insn(p, VLC_OP_CLASS, -1, 0, add_char_class(p, bits, false), 0) >= 0;
             }
+            case AST_INLINE_FLAGS: {
+                const char *flags = node->u.con.value.strVal;
+                p->case_insensitive = apply_icase_flag(flags, p->case_insensitive);
+                return true;
+            }
             default: { fprintf(stderr, "UNSUPPORTED AST NODE: type=%d type1=%d\n", (int)node->type, node->type1); p->needs_ast_fallback = true; } return true;
         }
     }
@@ -481,12 +499,19 @@ static bool emit_node(vlc_bytecode_prog_t *p, const nodeType *node) {
         case AST_GROUP: case AST_NAMED_GROUP: {
             const nodeType *child = node->u.opr.op[node->u.opr.nops - 1];
             int gid = node->groupId;
+            bool saved_ci = p->case_insensitive;
             if (gid > 0 && emit_insn(p, VLC_OP_SAVE, -1, (uint32_t)(gid * 2), 0, 0) < 0) return false;
-            if (!emit_node(p, child)) return false;
+            if (!emit_node(p, child)) { p->case_insensitive = saved_ci; return false; }
+            p->case_insensitive = saved_ci;
             if (gid > 0 && emit_insn(p, VLC_OP_SAVE, -1, (uint32_t)(gid * 2 + 1), 0, 0) < 0) return false;
             return true;
         }
-        case AST_NONCAP_GROUP: return emit_node(p, node->u.opr.op[node->u.opr.nops - 1]);
+        case AST_NONCAP_GROUP: {
+            bool saved_ci = p->case_insensitive;
+            bool ok = emit_node(p, node->u.opr.op[node->u.opr.nops - 1]);
+            p->case_insensitive = saved_ci;
+            return ok;
+        }
         case AST_POSITIVE_SET: case AST_NEGATIVE_SET: {
             uint8_t bits[32] = {0};
             if (!collect_set_bits(node->u.opr.op[0], bits)) { { fprintf(stderr, "UNSUPPORTED AST NODE: type=%d type1=%d\n", (int)node->type, node->type1); p->needs_ast_fallback = true; } return true; }
@@ -500,6 +525,19 @@ static bool emit_node(vlc_bytecode_prog_t *p, const nodeType *node) {
         case AST_LAZY_QUESTION: return emit_repeat(p, node->u.opr.op[0], 0, 1, false);
         case AST_REPRANGE: return emit_repeat(p, node->u.opr.op[2], node->u.opr.op[0]->u.con.value.iVal, node->u.opr.op[1]->u.con.value.iVal, true);
         case AST_LAZY_REPRANGE: return emit_repeat(p, node->u.opr.op[2], node->u.opr.op[0]->u.con.value.iVal, node->u.opr.op[1]->u.con.value.iVal, false);
+        case AST_FLAGS_GROUP: {
+            const nodeType *flags_node = node->u.opr.op[0];
+            const nodeType *body = node->u.opr.op[1];
+            bool saved = p->case_insensitive;
+            if (flags_node && flags_node->type == typeCon &&
+                flags_node->type1 == AST_INLINE_FLAGS) {
+                const char *flags = flags_node->u.con.value.strVal;
+                p->case_insensitive = apply_icase_flag(flags, p->case_insensitive);
+            }
+            bool ok = emit_node(p, body);
+            p->case_insensitive = saved;
+            return ok;
+        }
         default: { fprintf(stderr, "UNSUPPORTED AST NODE: type=%d type1=%d\n", (int)node->type, node->type1); p->needs_ast_fallback = true; } return true;
     }
 }
@@ -512,6 +550,15 @@ vlc_bytecode_prog_t *vlc_regex_compile_ast(AstArena *arena, const nodeType *ast_
     analyze_prefix(prog, ast_root);
     if (emit_insn(prog, VLC_OP_SAVE, -1, 0, 0, 0) < 0 || !emit_node(prog, ast_root) ||
         emit_insn(prog, VLC_OP_SAVE, -1, 1, 0, 0) < 0 || emit_insn(prog, VLC_OP_MATCH, -1, 0, 0, 0) < 0) return NULL;
+    for (size_t i = 0; i < prog->code_len; i++) {
+        if (prog->code[i].flags & 1) { prog->has_ci = true; break; }
+    }
+    if (prog->has_ci) {
+        prog->is_pure_literal = false;
+        prog->has_literal_prefix = false;
+        prog->literal_prefix_len = 0;
+        prog->has_start_bitmap = false;
+    }
     return prog->compile_error ? NULL : prog;
 }
 

@@ -72,6 +72,7 @@ typedef struct {
     uint32_t slot;
     uint32_t class_id;
     uint8_t ch;
+    uint8_t flags;   /* bit 0: case-insensitive instruction */
 } vlc_insn_t;
 
 typedef struct {
@@ -93,6 +94,8 @@ typedef struct {
     uint8_t start_bitmap[32];
     bool has_start_bitmap;
     bool anchored_bol;
+    bool case_insensitive;   /* compile-time state: (?i) in effect */
+    bool has_ci;             /* any instruction has flags & 1 (post-pass) */
 
     uint32_t capture_count;
     uint32_t mark_count;

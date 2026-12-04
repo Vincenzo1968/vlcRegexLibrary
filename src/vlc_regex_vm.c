@@ -22,12 +22,31 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 
 #include "vlc_regex_vm.h"
 
 #ifndef VLC_VM_MAX_BACKTRACK_STEPS
 #define VLC_VM_MAX_BACKTRACK_STEPS 10000000u
 #endif
+
+static bool class_matches_byte(const vlc_char_class_t *cls, uint8_t b);
+
+static inline bool ci_char_eq(uint8_t a, uint8_t b, bool ci) {
+    if (a == b) return true;
+    if (!ci) return false;
+    return tolower((unsigned char)a) == tolower((unsigned char)b);
+}
+
+static inline bool ci_class_match(const vlc_char_class_t *cc, uint8_t c, bool ci) {
+    if (class_matches_byte(cc, c)) return true;
+    if (!ci) return false;
+    uint8_t lo = (uint8_t)tolower((unsigned char)c);
+    uint8_t up = (uint8_t)toupper((unsigned char)c);
+    if (lo != c && class_matches_byte(cc, lo)) return true;
+    if (up != c && class_matches_byte(cc, up)) return true;
+    return false;
+}
 
 /* Word character for \b/\B: ASCII definition (same as PCRE2 default). */
 static inline bool is_word_char(uint8_t c) {
@@ -131,7 +150,7 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
                 break;
 
             case VLC_OP_CHAR:
-                if (sp < subject_len && subject[sp] == in->ch) {
+                if (sp < subject_len && ci_char_eq(subject[sp], in->ch, in->flags & 1)) {
                     sp++;
                     pc++;
                 } else {
@@ -150,7 +169,7 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
 
             case VLC_OP_CLASS: {
                 if (sp < subject_len && in->class_id < prog->classes_len &&
-                    class_matches_byte(&prog->classes[in->class_id], subject[sp])) {
+                    ci_class_match(&prog->classes[in->class_id], subject[sp], in->flags & 1)) {
                     sp++;
                     pc++;
                 } else {
@@ -164,7 +183,7 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
                 size_t start_sp = sp;
                 size_t min_r = (size_t)in->slot;
                 uint8_t ch = in->ch;
-                while (sp < subject_len && subject[sp] == ch) sp++;
+                while (sp < subject_len && ci_char_eq(subject[sp], ch, in->flags & 1)) sp++;
                 if (sp - start_sp < min_r) goto backtrack;
                 bool at_end = (pc + 2 < prog->code_len &&
                                prog->code[pc + 1].op == VLC_OP_SAVE &&
@@ -210,7 +229,7 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
                 const vlc_char_class_t *cc = &prog->classes[in->class_id];
                 size_t start_sp = sp;
                 size_t min_r = (size_t)in->slot;
-                while (sp < subject_len && class_matches_byte(cc, subject[sp])) sp++;
+                while (sp < subject_len && ci_class_match(cc, subject[sp], in->flags & 1)) sp++;
                 if (sp - start_sp < min_r) goto backtrack;
                 bool at_end = (pc + 2 < prog->code_len &&
                                prog->code[pc + 1].op == VLC_OP_SAVE &&
@@ -303,7 +322,7 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
                 size_t max_r = (size_t)(in->slot & 0xFFFFu);
                 size_t limit = (subject_len - sp < max_r) ? (sp + (subject_len - sp)) : (sp + max_r);
                 uint8_t ch = in->ch;
-                while (sp < limit && subject[sp] == ch) sp++;
+                while (sp < limit && ci_char_eq(subject[sp], ch, in->flags & 1)) sp++;
                 if (sp - start_sp < min_r) goto backtrack;
                 bool at_end = (pc + 2 < prog->code_len &&
                                prog->code[pc + 1].op == VLC_OP_SAVE &&
@@ -350,7 +369,7 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
                 size_t min_r = (size_t)(in->slot >> 16);
                 size_t max_r = (size_t)(in->slot & 0xFFFFu);
                 size_t limit = (subject_len - sp < max_r) ? (sp + (subject_len - sp)) : (sp + max_r);
-                while (sp < limit && class_matches_byte(cc, subject[sp])) sp++;
+                while (sp < limit && ci_class_match(cc, subject[sp], in->flags & 1)) sp++;
                 if (sp - start_sp < min_r) goto backtrack;
                 bool at_end = (pc + 2 < prog->code_len &&
                                prog->code[pc + 1].op == VLC_OP_SAVE &&
