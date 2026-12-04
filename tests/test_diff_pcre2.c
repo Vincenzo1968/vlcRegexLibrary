@@ -126,6 +126,16 @@ int main(void) {
     check_pair("$", "abc\n");
     /* cicli con corpo annullabile */
     check_pair("(a*)*", "aaa");
+    /* loops whose body is zero-width or variable-length (backreference, \\b, \\K, ...) */
+    check_pair("(b??)1\\1*", "1");
+    check_pair("(b??)1\\1+", "1");
+    check_pair("(b??)[\\d]\\1{0,}", " 1");
+    check_pair("(?:\\b)*x", "x");
+    check_pair("(?:\\B)*x", "x");
+    check_pair("(?:\\K)*x", "x");
+    check_pair("(?:(?=a))*x", "aax");
+    check_pair("(a|)(?:\\1|b)*c", "abc");
+    check_pair("(?:\\X)*x", "abx");
     check_pair("(a*)+b", "aab");
     check_pair("(a|b*)*c", "abbc");
     check_pair("(|a)+", "aa");

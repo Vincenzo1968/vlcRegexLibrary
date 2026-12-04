@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define VLC_MAX_LITERAL_PREFIX 32
-#define VLC_MAX_MARKS 32
+#define VLC_MAX_MARKS 256
 #define VLC_MAX_CLASS_RANGES 64
 #define VLC_MAX_CLASS_PROPS 16
 #define VLC_MAX_BT_MARKS 64

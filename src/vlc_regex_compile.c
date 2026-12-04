@@ -408,8 +408,8 @@ static bool extract_required_char(const nodeType *n, uint8_t *b) {
 static int fixed_cp_length(const nodeType *n) {
     if (!n) return 0;
     if (n->type == typeCon) {
-        if (n->type1 == AST_EMPTY || n->type1 == AST_INLINE_FLAGS || (n->type1 >= AST_ANCHOR_BEGIN && n->type1 <= AST_ANCHOR_STR_END_NL)) return 0;
-        if (n->type1 == AST_SPECIALCHAR) { unsigned char c = (unsigned char)n->u.con.value.cVal; return (c=='b'||c=='B'||c=='<'||c=='>') ? 0 : ((c=='X'||c=='R') ? -1 : 1); }
+        if (n->type1 == AST_EMPTY || n->type1 == AST_INLINE_FLAGS || n->type1 == AST_KAPPA || n->type1 == AST_BACKTRACK_VERB || (n->type1 >= AST_ANCHOR_BEGIN && n->type1 <= AST_ANCHOR_STR_END_NL)) return 0;
+        if (n->type1 == AST_SPECIALCHAR) { unsigned char c = (unsigned char)n->u.con.value.cVal; return (c=='b'||c=='B'||c=='<'||c=='>'||c=='K'||c=='G') ? 0 : ((c=='X'||c=='R') ? -1 : 1); }
         return (n->type1 == AST_BACKREF || n->type1 == AST_RECURSE) ? -1 : 1;
     }
     if (n->type1 == AST_CONCATENATION) { int a = fixed_cp_length(n->u.opr.op[0]), b = fixed_cp_length(n->u.opr.op[1]); return (a<0||b<0) ? -1 : a+b; }
@@ -506,7 +506,11 @@ static bool node_nullable(const nodeType *n) {
             case AST_EMPTY: case AST_ANCHOR_BEGIN: case AST_ANCHOR_END:
             case AST_ANCHOR_STR_BEGIN: case AST_ANCHOR_STR_END: case AST_ANCHOR_STR_END_NL:
                 return true;
-            default: return false;
+            default:
+                /* A leaf that always consumes exactly one character is not nullable. Zero-width
+                 * leaves (\b, \K, inline flags, verbs) and variable ones (backreferences,
+                 * subroutine calls, \X, \R) can match the empty string. */
+                return fixed_cp_length(n) != 1;
         }
     }
     switch (n->type1) {
