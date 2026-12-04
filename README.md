@@ -6,7 +6,7 @@ Built with **Flex**, **Bison**, and **GNU Autotools / Libtool**, it compiles int
 
 ## Key Features
 
-* **Rich PCRE-like Syntax Support**: Capturing, non-capturing, atomic, named, and branch-reset groups (`(?|...)`), inline flags (`(?i)`, `(?J)`, etc.), lookarounds, backreferences, subroutines/recursion, and conditional expressions.
+* **Rich PCRE-like Syntax Support**: Capturing, non-capturing, atomic, named, and branch-reset groups (`(?|...)`), inline flags (`(?i)`, `(?J)`, etc.), lookarounds, word boundaries (`\b`, `\B`), backreferences, subroutines/recursion, and conditional expressions.
 * **Full UTF-8 & Unicode Support**: Native UTF-8 decoding, Unicode general categories, special PCRE2 properties (`\p{Any}`, `\p{Xan}`, `\p{Xps}`, `\p{Xsp}`, `\p{Xuc}`, `\p{Xwd}`, `\p{Lc}`), scripts, blocks (`\p{...}`, `\P{...}`, `\p{^...}`), and normalized codepoint representation (`\x{...}`, `\o{...}`, `\N{U+...}`).
 * **Binary-Safe Parsing**: Handles patterns with embedded NUL bytes (`\0`) via explicit length-based input (`vlcregex_parse(pattern, len, ...)`).
 * **Arena-Based Memory Management**: Fast allocation and single-call cleanup (`vlcregex_ast_free`), verified with Valgrind for zero memory leaks.
@@ -66,7 +66,7 @@ int main(void)
     const char *pattern = "([a-z]+)-(\\d+)";
     const char *subject = "Order id: item-42!";
     RegexError err;
-    int ovector[6] = {-1, -1, -1, -1, -1, -1};
+    size_t ovector[6] = {(size_t)-1, (size_t)-1, (size_t)-1, (size_t)-1, (size_t)-1, (size_t)-1};
 
     vlcregex_t *re = vlcregex_compile(pattern, strlen(pattern), &err);
     if (!re) {
@@ -76,11 +76,11 @@ int main(void)
     }
 
     if (vlcregex_exec(re, subject, strlen(subject), 0, ovector, 6) == VLC_MATCH_OK) {
-        printf("Full match [%d..%d]: %.*s\n",
-               ovector[0], ovector[1], ovector[1] - ovector[0], subject + ovector[0]);
+        printf("Full match [%zu..%zu]: %.*s\n",
+               ovector[0], ovector[1], (int)(ovector[1] - ovector[0]), subject + ovector[0]);
         printf("Group 1: %.*s, Group 2: %.*s\n",
-               ovector[3] - ovector[2], subject + ovector[2],
-               ovector[5] - ovector[4], subject + ovector[4]);
+               (int)(ovector[3] - ovector[2]), subject + ovector[2],
+               (int)(ovector[5] - ovector[4]), subject + ovector[4]);
     }
 
     vlcregex_free(re);
