@@ -472,7 +472,7 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
             case VLC_OP_LOOK_START: {
                 uint32_t reg = in->slot & 0xFFFFu; bool is_neg = (in->slot >> 16) != 0;
                 if (reg >= VLC_MAX_BT_MARKS) goto backtrack;
-                look_saved_sp[reg] = sp; look_saved_bt[reg] = stack_top;
+                look_saved_sp[reg] = sp;
                 if (is_neg) {
                     if (stack_top == stack_cap) {
                         size_t nc = stack_cap * 2;
@@ -489,6 +489,7 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
                     }
                     stack[stack_top++] = (vlc_bt_frame_t){ .pc = (size_t)in->target, .sp = sp, .saved_slots = snap };
                 }
+                look_saved_bt[reg] = stack_top;
                 pc++; break;
             }
             case VLC_OP_LOOK_END: {

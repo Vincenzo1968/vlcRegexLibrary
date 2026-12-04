@@ -51,17 +51,25 @@ static void check_pair(const char *pat, const char *subj) {
 }
 
 static void gen_grammar_regex(char *buf, size_t cap, unsigned *seed) {
-    static const char *atoms[] = {"a", "b", "c", "[ab]", "[a-c]", ".", "\\d", "\\w"};
-    static const char *quants[] = {"", "?", "*", "+", "*?", "+?", "{1,3}", "{1,3}?"};
+    static const char *atoms[] = {
+        "a", "b", "c", "[ab]", "[a-c]", ".", "\\d", "\\w",
+        "\\p{Lu}", "\\p{Ll}", "\\p{Nd}", "[\\p{Lu}\\p{Nd}]", "(?<=a)", "(?<!a)"
+    };
+    static const char *quants[] = {"", "?", "*", "+", "*?", "+?", "*+", "++", "?+", "{1,3}", "{1,3}?", "{1,3}+"};
     size_t pos = 0;
+    int caps = 0;
     int terms = 1 + (int)(rand_r(seed) % 4);
-    for (int t = 0; t < terms && pos + 24 < cap; t++) {
+    for (int t = 0; t < terms && pos + 32 < cap; t++) {
         if (t > 0 && (rand_r(seed) % 5) == 0) buf[pos++] = '|';
-        bool grp = (rand_r(seed) % 3) == 0;
+        unsigned kind = rand_r(seed) % 8;
         const char *at = atoms[rand_r(seed) % (sizeof(atoms) / sizeof(atoms[0]))];
         const char *qt = quants[rand_r(seed) % (sizeof(quants) / sizeof(quants[0]))];
-        if (grp) pos += (size_t)snprintf(buf + pos, cap - pos, "(%s)%s", at, qt);
-        else     pos += (size_t)snprintf(buf + pos, cap - pos, "%s%s", at, qt);
+        if (kind == 0) { caps++; pos += (size_t)snprintf(buf + pos, cap - pos, "(%s)%s", at, qt); }
+        else if (kind == 1) pos += (size_t)snprintf(buf + pos, cap - pos, "(?>%s)%s", at, qt);
+        else if (kind == 2) pos += (size_t)snprintf(buf + pos, cap - pos, "(?=%s)", at);
+        else if (kind == 3) pos += (size_t)snprintf(buf + pos, cap - pos, "(?!%s)", at);
+        else if (kind == 4 && caps > 0) pos += (size_t)snprintf(buf + pos, cap - pos, "\\1");
+        else pos += (size_t)snprintf(buf + pos, cap - pos, "%s%s", at, qt);
     }
     buf[pos] = '\0';
 }
