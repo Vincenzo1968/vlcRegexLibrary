@@ -85,6 +85,19 @@ static bool apply_icase_flag(const char *flags, bool current) {
     return result;
 }
 
+/* Applies the s (dotall) and m (multiline) letters of an inline flag string. */
+static uint8_t apply_sm_flags(const char *flags, uint8_t current) {
+    if (!flags) return current;
+    uint8_t r = current; bool neg = false;
+    for (const char *q = flags; *q; q++) {
+        if (*q == '-') { neg = true; continue; }
+        if (*q == 's') r = neg ? (uint8_t)(r & ~1u) : (uint8_t)(r | 1u);
+        if (*q == 'm') r = neg ? (uint8_t)(r & ~2u) : (uint8_t)(r | 2u);
+        neg = false;
+    }
+    return r;
+}
+
 static bool get_node_byte_ctx(const nodeType *node, uint8_t *out_b, bool in_set) {
     if (!node || node->type != typeCon) return false;
     if (node->type1 == AST_SPECIALCHAR) {
@@ -339,7 +352,7 @@ static int32_t emit_insn(vlc_bytecode_prog_t *p, vlc_op_t op, int32_t target, ui
         p->code = new_code; p->code_cap = new_cap;
     }
     int32_t idx = (int32_t)p->code_len;
-    p->code[p->code_len++] = (vlc_insn_t){ .op = op, .target = target, .slot = slot, .class_id = class_id, .ch = ch, .flags = p->case_insensitive ? 1 : 0 };
+    p->code[p->code_len++] = (vlc_insn_t){ .op = op, .target = target, .slot = slot, .class_id = class_id, .ch = ch, .flags = (uint8_t)((p->case_insensitive ? 1 : 0) | ((p->flags_sm & 1) ? 2 : 0)) };
     return idx;
 }
 
@@ -425,6 +438,20 @@ static int fixed_cp_length(const nodeType *n) {
     return -1;
 }
 static bool emit_node(vlc_bytecode_prog_t *p, const nodeType *node);
+
+/* true se il sottoalbero contiene un backreference al gruppo gid */
+static bool contains_backref_to(const nodeType *n, int gid, bool named_group) {
+    if (!n) return false;
+    if (n->type == typeCon) {
+        if (n->type1 == AST_BACKREF) return n->groupId == gid;
+        /* conservative: any named backreference inside a named group */
+        return named_group && n->type1 == AST_NAMED_BACKREF;
+    }
+    for (int i = 0; i < n->u.opr.nops; i++) {
+        if (contains_backref_to(n->u.opr.op[i], gid, named_group)) return true;
+    }
+    return false;
+}
 
 static bool try_emit_atom_repeat(vlc_bytecode_prog_t *p, const nodeType *child, int min_r) {
     if (!child || min_r < 0) return false;
@@ -608,8 +635,10 @@ static bool emit_node(vlc_bytecode_prog_t *p, const nodeType *node) {
         switch (node->type1) {
             case AST_EMPTY: return true;
             case AST_ANY: return emit_insn(p, VLC_OP_ANY, -1, 0, 0, 0) >= 0;
-            case AST_ANCHOR_BEGIN: case AST_ANCHOR_STR_BEGIN: return emit_insn(p, VLC_OP_ANCHOR_BOS, -1, 0, 0, 0) >= 0;
-            case AST_ANCHOR_END: case AST_ANCHOR_STR_END_NL: return emit_insn(p, VLC_OP_ANCHOR_EOS_NL, -1, 0, 0, 0) >= 0;
+            case AST_ANCHOR_BEGIN: return emit_insn(p, (p->flags_sm & 2) ? VLC_OP_ANCHOR_BOL : VLC_OP_ANCHOR_BOS, -1, 0, 0, 0) >= 0;
+            case AST_ANCHOR_STR_BEGIN: return emit_insn(p, VLC_OP_ANCHOR_BOS, -1, 0, 0, 0) >= 0;
+            case AST_ANCHOR_END: return emit_insn(p, (p->flags_sm & 2) ? VLC_OP_ANCHOR_EOL : VLC_OP_ANCHOR_EOS_NL, -1, 0, 0, 0) >= 0;
+            case AST_ANCHOR_STR_END_NL: return emit_insn(p, VLC_OP_ANCHOR_EOS_NL, -1, 0, 0, 0) >= 0;
             case AST_ANCHOR_STR_END: return emit_insn(p, VLC_OP_ANCHOR_EOS, -1, 0, 0, 0) >= 0;
             case AST_POSIX_DIGIT: case AST_POSIX_LOWER: case AST_POSIX_UPPER:
             case AST_POSIX_ALPHA: case AST_POSIX_ALNUM: case AST_POSIX_WORD:
@@ -621,7 +650,7 @@ static bool emit_node(vlc_bytecode_prog_t *p, const nodeType *node) {
             }
             case AST_INLINE_FLAGS: {
                 const char *flags = node->u.con.value.strVal;
-                p->case_insensitive = apply_icase_flag(flags, p->case_insensitive);
+                p->case_insensitive = apply_icase_flag(flags, p->case_insensitive); p->flags_sm = apply_sm_flags(flags, p->flags_sm);
                 return true;
             }
             case AST_KAPPA:
@@ -704,20 +733,30 @@ static bool emit_node(vlc_bytecode_prog_t *p, const nodeType *node) {
         case AST_GROUP: case AST_NAMED_GROUP: {
             const nodeType *child = node->u.opr.op[node->u.opr.nops - 1];
             int gid = node->groupId;
-            bool saved_ci = p->case_insensitive;
-            if (gid > 0 && emit_insn(p, VLC_OP_SAVE, -1, (uint32_t)(gid * 2), 0, 0) < 0) return false;
+            bool saved_ci = p->case_insensitive; uint8_t saved_sm = p->flags_sm;
+            /* A group that refers to itself (e.g. (a|\\1b)+) must not expose its new start
+             * to the backreference until it closes: PCRE2 uses the last completed capture.
+             * Only these groups pay for the pending-start register. */
+            bool self_ref = (gid > 0 && contains_backref_to(child, gid, node->type1 == AST_NAMED_GROUP));
+            uint32_t pend = 0;
+            if (self_ref) {
+                if (p->mark_count >= VLC_MAX_MARKS) { p->compile_error = true; return false; }
+                pend = p->mark_count++;
+                if (emit_insn(p, VLC_OP_MARK, -1, pend, 0, 0) < 0) return false;
+            } else if (gid > 0 && emit_insn(p, VLC_OP_SAVE, -1, (uint32_t)(gid * 2), 0, 0) < 0) return false;
             if (gid > 0 && (uint32_t)gid <= p->capture_count) p->group_entry[gid] = (int32_t)p->code_len;
-            if (!emit_node(p, child)) { p->case_insensitive = saved_ci; return false; }
-            p->case_insensitive = saved_ci;
+            if (!emit_node(p, child)) { p->case_insensitive = saved_ci; p->flags_sm = saved_sm; return false; }
+            p->case_insensitive = saved_ci; p->flags_sm = saved_sm;
             if (gid > 0 && emit_insn(p, VLC_OP_RETURN, -1, (uint32_t)gid, 0, 0) < 0) return false;
+            if (self_ref) return emit_insn(p, VLC_OP_SAVE_END, -1, (uint32_t)(gid * 2 + 1), pend, 0) >= 0;
             if (gid > 0 && emit_insn(p, VLC_OP_SAVE, -1, (uint32_t)(gid * 2 + 1), 0, 0) < 0) return false;
             return true;
         }
         case AST_BRANCH_RESET_GROUP:
         case AST_NONCAP_GROUP: {
-            bool saved_ci = p->case_insensitive;
+            bool saved_ci = p->case_insensitive; uint8_t saved_sm = p->flags_sm;
             bool ok = emit_node(p, node->u.opr.op[node->u.opr.nops - 1]);
-            p->case_insensitive = saved_ci;
+            p->case_insensitive = saved_ci; p->flags_sm = saved_sm;
             return ok;
         }
         case AST_POSITIVE_SET: case AST_NEGATIVE_SET: {
@@ -748,10 +787,10 @@ static bool emit_node(vlc_bytecode_prog_t *p, const nodeType *node) {
         }
         case AST_ATOMIC_GROUP: {
             if (p->bt_mark_count >= VLC_MAX_BT_MARKS) { p->compile_error = true; return false; }
-            uint32_t reg = p->bt_mark_count++; bool saved_ci = p->case_insensitive;
+            uint32_t reg = p->bt_mark_count++; bool saved_ci = p->case_insensitive; uint8_t saved_sm = p->flags_sm;
             if (emit_insn(p, VLC_OP_BT_SAVE, -1, reg, 0, 0) < 0) return false;
             bool ok = emit_node(p, node->u.opr.op[node->u.opr.nops - 1]);
-            p->case_insensitive = saved_ci;
+            p->case_insensitive = saved_ci; p->flags_sm = saved_sm;
             return ok && emit_insn(p, VLC_OP_BT_CUT, -1, reg, 0, 0) >= 0;
         }
         case AST_POSITIVE_LOOKAHEAD: case AST_NEGATIVE_LOOKAHEAD:
@@ -763,8 +802,8 @@ static bool emit_node(vlc_bytecode_prog_t *p, const nodeType *node) {
             uint32_t reg = p->bt_mark_count++, packed = ((is_neg ? 1u : 0u) << 16) | reg;
             int32_t st = emit_insn(p, VLC_OP_LOOK_START, -1, packed, 0, 0);
             if (st < 0 || (is_b && lb > 0 && emit_insn(p, VLC_OP_LOOKBEHIND, -1, (uint32_t)lb, 0, 0) < 0)) return false;
-            bool saved_ci = p->case_insensitive, ok = emit_node(p, node->u.opr.op[0]);
-            p->case_insensitive = saved_ci;
+            uint8_t saved_sm = p->flags_sm; bool saved_ci = p->case_insensitive, ok = emit_node(p, node->u.opr.op[0]);
+            p->case_insensitive = saved_ci; p->flags_sm = saved_sm;
             if (!ok || emit_insn(p, VLC_OP_LOOK_END, -1, packed, 0, 0) < 0) return false;
             patch_target(p, st, (int32_t)p->code_len); return true;
         }
@@ -816,14 +855,14 @@ static bool emit_node(vlc_bytecode_prog_t *p, const nodeType *node) {
         case AST_FLAGS_GROUP: {
             const nodeType *flags_node = node->u.opr.op[0];
             const nodeType *body = node->u.opr.op[1];
-            bool saved = p->case_insensitive;
+            bool saved = p->case_insensitive; uint8_t saved_sm2 = p->flags_sm;
             if (flags_node && flags_node->type == typeCon &&
                 flags_node->type1 == AST_INLINE_FLAGS) {
                 const char *flags = flags_node->u.con.value.strVal;
-                p->case_insensitive = apply_icase_flag(flags, p->case_insensitive);
+                p->case_insensitive = apply_icase_flag(flags, p->case_insensitive); p->flags_sm = apply_sm_flags(flags, p->flags_sm);
             }
             bool ok = emit_node(p, body);
-            p->case_insensitive = saved;
+            p->case_insensitive = saved; p->flags_sm = saved_sm2;
             return ok;
         }
         default: { fprintf(stderr, "UNSUPPORTED AST NODE: type=%d type1=%d\n", (int)node->type, node->type1); p->needs_ast_fallback = true; } return true;

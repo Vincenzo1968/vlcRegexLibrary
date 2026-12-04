@@ -42,11 +42,13 @@ static inline bool ci_char_eq(uint8_t a, uint8_t b, bool ci) {
 
 /* c < 0x80 */
 static inline bool ci_class_match(const vlc_char_class_t *cc, uint8_t c, bool ci) {
-    if (class_matches_byte(cc, c)) return true;
-    if (!ci) return false;
+    if (!ci) return class_matches_byte(cc, c);
+    /* membership of the letter in either case, then apply the negation once */
+    const uint8_t *raw = (const uint8_t *)cc->bits;
+    bool in = ((raw[c >> 3] >> (c & 7u)) & 1u) != 0;
     uint8_t l = (uint8_t)(c | 0x20u);
-    if (l >= 'a' && l <= 'z') return class_matches_byte(cc, (uint8_t)(c ^ 0x20u));
-    return false;
+    if (!in && l >= 'a' && l <= 'z') { uint8_t o = (uint8_t)(c ^ 0x20u); in = ((raw[o >> 3] >> (o & 7u)) & 1u) != 0; }
+    return cc->negated ? !in : in;
 }
 
 /* Decodes the UTF-8 character at s[sp] (sp < len). Returns its length in bytes,
@@ -104,9 +106,9 @@ static inline size_t class_step(const vlc_char_class_t *cc, const uint8_t *s, si
 }
 
 /* One character matched by '.' (anything but \n) at s[sp]: length in bytes, or 0. */
-static inline size_t any_step(const uint8_t *s, size_t len, size_t sp) {
+static inline size_t any_step(const uint8_t *s, size_t len, size_t sp, bool dotall) {
     uint8_t b = s[sp];
-    if (b < 0x80u) return b == (uint8_t)'\n' ? 0 : 1;
+    if (b < 0x80u) return (b == (uint8_t)'\n' && !dotall) ? 0 : 1;
     uint32_t cp;
     return utf8_decode(s, len, sp, &cp);
 }
@@ -263,7 +265,7 @@ static int run_from_pos_ex(const vlc_bytecode_prog_t *prog,
                 break;
 
             case VLC_OP_ANY: {
-                size_t n = (sp < subject_len) ? any_step(subject, subject_len, sp) : 0;
+                size_t n = (sp < subject_len) ? any_step(subject, subject_len, sp, (in->flags & 2) != 0) : 0;
                 if (n) {
                     sp += n;
                     pc++;
@@ -296,6 +298,7 @@ static int run_from_pos_ex(const vlc_bytecode_prog_t *prog,
                 /* Greedy repetition of a single atom. Counts and positions are in
                  * characters: a class or '.' consumes a whole UTF-8 sequence. */
                 const bool ci = (in->flags & 1) != 0;
+                const bool dotall = (in->flags & 2) != 0;
                 const vlc_char_class_t *cc = NULL;
                 int kind;   /* 0 = byte, 1 = class, 2 = any */
                 size_t min_r, max_r;
@@ -320,7 +323,7 @@ static int run_from_pos_ex(const vlc_bytecode_prog_t *prog,
                     size_t n;
                     if (kind == 0) n = ci_char_eq(subject[sp], ch, ci) ? 1 : 0;
                     else if (kind == 1) n = class_step(cc, subject, subject_len, sp, ci);
-                    else n = any_step(subject, subject_len, sp);
+                    else n = any_step(subject, subject_len, sp, dotall);
                     if (n == 0) break;
                     sp += n;
                     cnt++;
@@ -431,6 +434,16 @@ static int run_from_pos_ex(const vlc_bytecode_prog_t *prog,
                 pc++;
                 break;
 
+            case VLC_OP_SAVE_END: {
+                size_t st = (in->class_id < VLC_MAX_MARKS) ? marks[in->class_id] : (size_t)-1;
+                if ((size_t)in->slot < ovector_size) {
+                    if (st != (size_t)-1) slots[in->slot - 1u] = st;
+                    slots[in->slot] = sp;
+                }
+                pc++;
+                break;
+            }
+
             case VLC_OP_ANCHOR_BOS:
                 if (sp == 0) pc++; else goto backtrack;
                 break;
@@ -487,7 +500,7 @@ static int run_from_pos_ex(const vlc_bytecode_prog_t *prog,
                 break;
 
             case VLC_OP_ANCHOR_BOL:
-                if (sp == 0 || (sp > 0 && subject[sp - 1] == (uint8_t)'\n')) {
+                if (sp == 0 || (sp < subject_len && subject[sp - 1] == (uint8_t)'\n')) {  /* (?m)^: not after a trailing newline */
                     pc++;
                 } else {
                     goto backtrack;

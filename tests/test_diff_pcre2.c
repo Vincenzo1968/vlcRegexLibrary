@@ -127,15 +127,35 @@ int main(void) {
     /* cicli con corpo annullabile */
     check_pair("(a*)*", "aaa");
     /* loops whose body is zero-width or variable-length (backreference, \\b, \\K, ...) */
-    check_pair("(b??)1\\1*", "1");
-    check_pair("(b??)1\\1+", "1");
-    check_pair("(b??)[\\d]\\1{0,}", " 1");
+    check_pair("(b?\?)1\\1*", "1");
+    check_pair("(b?\?)1\\1+", "1");
+    check_pair("(b?\?)[\\d]\\1{0,}", " 1");
     check_pair("(?:\\b)*x", "x");
     check_pair("(?:\\B)*x", "x");
     check_pair("(?:\\K)*x", "x");
     check_pair("(?:(?=a))*x", "aax");
     check_pair("(a|)(?:\\1|b)*c", "abc");
     check_pair("(?:\\X)*x", "abx");
+    /* inline flags (?s) (?m) and case-insensitive negated classes */
+    check_pair("(?s).++", "ab\nc");
+    check_pair("(?s:a.b)", "a\nb");
+    check_pair("a.b", "a\nb");
+    check_pair("(?m)^b", "a\nb");
+    check_pair("(?m)a$", "a\nb");
+    check_pair("(?m)$[^\\s]*+", "ab\nc");
+    check_pair("(?m)^$", "a\n");
+    check_pair("(?i)[^a]", "Ab");
+    check_pair("(?i)[^a]+", "AbB");
+    check_pair("(?i)[ab]{0,2}?[^a]", "AAb");
+    /* backreference to its own (still open) group: uses the last completed capture */
+    check_pair("(a|\\1b)+", "aabab");
+    check_pair("(a|\\1b)+", "ab");
+    check_pair("(a|b\\1)+", "abab");
+    check_pair("(?<n>a|\\k<n>b)+", "aabab");
+    check_pair("((a)|\\1b)+", "abab");
+    check_pair("(b|\\1a)*c", "babac");
+    check_pair("(A|B|\\1++\\t{0,2}?){2,}", "AB");
+    check_pair("(0*+\\D{1,3}[^a]{2}|[\\d_]{0,2}?[a-c]++|\\1++\\t{0,2}?){2,}", "b");
     check_pair("(a*)+b", "aab");
     check_pair("(a|b*)*c", "abbc");
     check_pair("(|a)+", "aa");

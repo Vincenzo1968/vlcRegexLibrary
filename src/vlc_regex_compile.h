@@ -60,6 +60,7 @@ typedef enum {
     VLC_OP_ANCHOR_BOS,    /* ^ e \A: solo inizio subject */
     VLC_OP_ANCHOR_EOS,    /* \z: solo fine subject */
     VLC_OP_ANCHOR_EOS_NL, /* $ e \Z: fine subject o prima del \n finale */
+    VLC_OP_SAVE_END,      /* slot = 2g+1, class_id = registro mark: chiude il gruppo g (inizio = mark, fine = sp) */
     VLC_OP_MARK,          /* slot = registro: memorizza sp all'inizio di un'iterazione */
     VLC_OP_LOOP_BACK,     /* target = inizio ciclo; esce se l'iterazione non ha consumato nulla */
     VLC_OP_WORD_BOUNDARY, /* \b (ch='b') or \B (ch='B'): zero-width word boundary */
@@ -129,6 +130,7 @@ typedef struct {
     bool anchored_bol;
     bool has_kappa;
     bool case_insensitive;   /* compile-time state: (?i) in effect */
+    uint8_t flags_sm;        /* compile-time state: bit0 = (?s) dotall, bit1 = (?m) multiline */
     bool has_ci;             /* any instruction has flags & 1 (post-pass) */
     uint8_t required_char;
     bool has_required_char;
