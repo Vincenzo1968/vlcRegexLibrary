@@ -81,6 +81,25 @@ static inline size_t class_step(const vlc_char_class_t *cc, const uint8_t *s, si
     for (uint32_t i = 0; i < cc->nranges; i++) {
         if (cp >= cc->ranges[2 * i] && cp <= cc->ranges[2 * i + 1]) { in = true; break; }
     }
+    if (!in) {
+        for (uint32_t i = 0; i < cc->nuprops; i++) {
+            if (unicode_prop_match(cc->uprops[i], cp)) { in = true; break; }
+        }
+    }
+    if (!in && ci) {
+        uint32_t fcp = unicode_case_fold(cp);
+        if (fcp != cp) {
+            if (fcp < 0x80u) in = (((cc->bits[fcp >> 5] >> (fcp & 31u)) & 1u) != 0);
+            else {
+                for (uint32_t i = 0; i < cc->nranges; i++) {
+                    if (fcp >= cc->ranges[2 * i] && fcp <= cc->ranges[2 * i + 1]) { in = true; break; }
+                }
+                for (uint32_t i = 0; !in && i < cc->nuprops; i++) {
+                    if (unicode_prop_match(cc->uprops[i], fcp)) in = true;
+                }
+            }
+        }
+    }
     return (in != cc->negated) ? n : 0;
 }
 
@@ -503,6 +522,16 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
                     sp += rlen;
                 }
                 pc++; break;
+            }
+            case VLC_OP_UTF8_CHAR: {
+                uint32_t cp; size_t n = (sp < subject_len) ? utf8_decode(subject, subject_len, sp, &cp) : 0;
+                if (n > 0 && unicode_case_fold(cp) == in->slot) { sp += n; pc++; } else goto backtrack;
+                break;
+            }
+            case VLC_OP_UPROP: {
+                uint32_t cp; size_t n = (sp < subject_len) ? utf8_decode(subject, subject_len, sp, &cp) : 0;
+                if (n > 0 && unicode_prop_match((int)(int32_t)in->slot, cp)) { sp += n; pc++; } else goto backtrack;
+                break;
             }
             case VLC_OP_MATCH:
                 if (ovector_size > 0) {

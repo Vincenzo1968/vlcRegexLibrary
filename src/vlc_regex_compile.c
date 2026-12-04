@@ -35,7 +35,7 @@ static void *prog_alloc(vlc_bytecode_prog_t *p, size_t sz) {
     return ptr;
 }
 
-typedef struct { uint32_t r[2 * VLC_MAX_CLASS_RANGES]; uint32_t n; } rng_t;
+typedef struct { uint32_t r[2 * VLC_MAX_CLASS_RANGES]; uint32_t n; int p[VLC_MAX_CLASS_PROPS]; uint32_t np; } rng_t;
 
 static bool rng_add(rng_t *g, uint32_t lo, uint32_t hi) {
     if (!g || g->n >= VLC_MAX_CLASS_RANGES) return false;
@@ -174,6 +174,12 @@ static bool collect_set_bits(const nodeType *node, uint8_t bits[32], rng_t *g) {
             return true;
         }
     }
+    if (node->type == typeCon && node->type1 == AST_UNICODE_PROP) {
+        int pid = node->u.con.value.iVal;
+        for (uint32_t c = 0; c < 0x80u; c++) if (unicode_prop_match(pid, c)) set_bit(bits, (uint8_t)c);
+        if (!g || g->np >= VLC_MAX_CLASS_PROPS) return false;
+        g->p[g->np++] = pid; return true;
+    }
     switch (node->type1) {
         case AST_POSIX_DIGIT: case AST_POSIX_LOWER: case AST_POSIX_UPPER:
         case AST_POSIX_ALPHA: case AST_POSIX_ALNUM: case AST_POSIX_WORD:
@@ -275,12 +281,12 @@ static bool compute_start_bits(const nodeType *node, uint8_t bits[32]) {
             return true;
         }
         case AST_POSITIVE_SET: case AST_NEGATIVE_SET: {
-            uint8_t tmp[32] = {0}; rng_t g; g.n = 0;
+            uint8_t tmp[32] = {0}; rng_t g; g.n = 0; g.np = 0;
             if (!collect_set_bits(node->u.opr.op[0], tmp, &g)) return false;
             bool neg = (node->type1 == AST_NEGATIVE_SET);
             for (int i = 0; i < 32; i++) bits[i] |= neg ? (uint8_t)~tmp[i] : tmp[i];
             if (neg) { for (int b2 = 0x80; b2 <= 0xFF; b2++) set_bit(bits, (uint8_t)b2); }
-            else if (g.n > 0) { for (int b2 = 0xC2; b2 <= 0xF4; b2++) set_bit(bits, (uint8_t)b2); }
+            else if (g.n > 0 || g.np > 0) { for (int b2 = 0xC2; b2 <= 0xF4; b2++) set_bit(bits, (uint8_t)b2); }
             return true;
         }
         default: return false;
@@ -317,9 +323,10 @@ static int32_t emit_insn(vlc_bytecode_prog_t *p, vlc_op_t op, int32_t target, ui
 }
 
 static uint32_t add_char_class_r(vlc_bytecode_prog_t *p, const uint8_t bits[32], bool negated, const rng_t *g) {
-    uint32_t nr = g ? g->n : 0;
+    uint32_t nr = g ? g->n : 0, np = g ? g->np : 0; bool ci = p->case_insensitive;
     for (size_t i = 0; i < p->classes_len; i++) {
-        if (nr == 0 && p->classes[i].nranges == 0 && p->classes[i].negated == negated &&
+        if (nr == 0 && np == 0 && p->classes[i].nranges == 0 && p->classes[i].nuprops == 0 &&
+            p->classes[i].negated == negated && p->classes[i].has_ci_ranges == ci &&
             memcmp(p->classes[i].bits, bits, sizeof(p->classes[i].bits)) == 0) {
             return (uint32_t)i;
         }
@@ -333,7 +340,7 @@ static uint32_t add_char_class_r(vlc_bytecode_prog_t *p, const uint8_t bits[32],
     }
     uint32_t id = (uint32_t)p->classes_len++;
     vlc_char_class_t *c = &p->classes[id];
-    memset(c, 0, sizeof(*c)); c->negated = negated; memcpy(c->bits, bits, sizeof(c->bits));
+    memset(c, 0, sizeof(*c)); c->negated = negated; c->has_ci_ranges = ci; memcpy(c->bits, bits, sizeof(c->bits));
     /* only the ASCII part of the bitmap is meaningful */
     c->bits[4] = c->bits[5] = c->bits[6] = c->bits[7] = 0;
     for (int b = 0; b < 256; b++) {
@@ -346,6 +353,7 @@ static uint32_t add_char_class_r(vlc_bytecode_prog_t *p, const uint8_t bits[32],
         memcpy(rr, g->r, (size_t)nr * 2u * sizeof(uint32_t));
         c->ranges = rr; c->nranges = nr;
     }
+    if (np > 0) { memcpy(c->uprops, g->p, (size_t)np * sizeof(int)); c->nuprops = np; }
     return id;
 }
 
@@ -422,7 +430,7 @@ static bool try_emit_atom_repeat(vlc_bytecode_prog_t *p, const nodeType *child, 
             default: break;
         }
     } else if (child->type1 == AST_POSITIVE_SET || child->type1 == AST_NEGATIVE_SET) {
-        uint8_t bits[32] = {0}; rng_t g; g.n = 0;
+        uint8_t bits[32] = {0}; rng_t g; g.n = 0; g.np = 0;
         if (collect_set_bits(child->u.opr.op[0], bits, &g)) {
             return emit_insn(p, (min_r == 0 ? VLC_OP_CLASS_STAR : VLC_OP_CLASS_PLUS), -1, (uint32_t)min_r,
                              add_char_class_r(p, bits, child->type1 == AST_NEGATIVE_SET, &g), 0) >= 0;
@@ -457,7 +465,7 @@ static bool try_emit_atom_bounded(vlc_bytecode_prog_t *p, const nodeType *child,
             default: break;
         }
     } else if (child->type1 == AST_POSITIVE_SET || child->type1 == AST_NEGATIVE_SET) {
-        uint8_t bits[32] = {0}; rng_t g; g.n = 0;
+        uint8_t bits[32] = {0}; rng_t g; g.n = 0; g.np = 0;
         if (collect_set_bits(child->u.opr.op[0], bits, &g)) {
             return emit_insn(p, VLC_OP_CLASS_REPEAT, -1, packed,
                              add_char_class_r(p, bits, child->type1 == AST_NEGATIVE_SET, &g), 0) >= 0;
@@ -553,6 +561,7 @@ static bool emit_node(vlc_bytecode_prog_t *p, const nodeType *node) {
         {
             uint32_t cp = 0; uint8_t e[4];
             if (get_node_cp(node, &cp)) {
+                if (p->case_insensitive) return emit_insn(p, VLC_OP_UTF8_CHAR, -1, unicode_case_fold(cp), 0, 0) >= 0;
                 size_t n = utf8_encode(cp, e);
                 if (n == 0) { p->compile_error = true; return false; }
                 for (size_t k = 0; k < n; k++) if (emit_insn(p, VLC_OP_CHAR, -1, 0, 0, e[k]) < 0) return false;
@@ -589,6 +598,8 @@ static bool emit_node(vlc_bytecode_prog_t *p, const nodeType *node) {
             }
             case AST_BACKREF:
                 return emit_insn(p, VLC_OP_BACKREF, -1, (uint32_t)node->groupId, 0, 0) >= 0;
+            case AST_UNICODE_PROP:
+                return emit_insn(p, VLC_OP_UPROP, -1, (uint32_t)(int32_t)node->u.con.value.iVal, 0, 0) >= 0;
             default: { fprintf(stderr, "UNSUPPORTED AST NODE: type=%d type1=%d\n", (int)node->type, node->type1); p->needs_ast_fallback = true; } return true;
         }
     }
@@ -621,7 +632,7 @@ static bool emit_node(vlc_bytecode_prog_t *p, const nodeType *node) {
             return ok;
         }
         case AST_POSITIVE_SET: case AST_NEGATIVE_SET: {
-            uint8_t bits[32] = {0}; rng_t g; g.n = 0;
+            uint8_t bits[32] = {0}; rng_t g; g.n = 0; g.np = 0;
             if (!collect_set_bits(node->u.opr.op[0], bits, &g)) { { fprintf(stderr, "UNSUPPORTED AST NODE: type=%d type1=%d\n", (int)node->type, node->type1); p->needs_ast_fallback = true; } return true; }
             return emit_insn(p, VLC_OP_CLASS, -1, 0, add_char_class_r(p, bits, node->type1 == AST_NEGATIVE_SET, &g), 0) >= 0;
         }

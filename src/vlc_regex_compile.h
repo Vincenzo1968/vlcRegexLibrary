@@ -34,6 +34,7 @@ extern "C" {
 #define VLC_MAX_LITERAL_PREFIX 32
 #define VLC_MAX_MARKS 32
 #define VLC_MAX_CLASS_RANGES 64
+#define VLC_MAX_CLASS_PROPS 16
 #define VLC_MAX_BT_MARKS 64
 
 typedef enum {
@@ -66,6 +67,8 @@ typedef enum {
     VLC_OP_LOOK_END,
     VLC_OP_LOOKBEHIND,
     VLC_OP_BACKREF,
+    VLC_OP_UTF8_CHAR,
+    VLC_OP_UPROP,
     VLC_OP_MATCH
 } vlc_op_t;
 
@@ -78,6 +81,9 @@ typedef struct {
     bool negated;
     const uint32_t *ranges;
     uint32_t nranges;
+    int uprops[VLC_MAX_CLASS_PROPS];
+    uint32_t nuprops;
+    bool has_ci_ranges;
     /* Lookup by first byte: 1 = ASCII member, 0 = ASCII non-member,
      * 2 = byte >= 0x80 (multi-byte character: ranges must be consulted). */
     uint8_t tab[256];

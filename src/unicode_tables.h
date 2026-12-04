@@ -177,4 +177,8 @@ typedef struct _UnicodeBlockInfo
 int isUnicodeScript(const char *name);
 const UnicodeBlockInfo *findUnicodeBlock(const char *name);
 
+#include <stdint.h>
+#include <stdbool.h>
+uint32_t unicode_case_fold(uint32_t cp);
+bool unicode_prop_match(int prop_id, uint32_t cp);
 #endif // UNICODE_TABLES_H
