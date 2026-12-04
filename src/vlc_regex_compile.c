@@ -441,8 +441,11 @@ static bool emit_node(vlc_bytecode_prog_t *p, const nodeType *node) {
         uint8_t b = 0;
         if (get_node_byte(node, &b)) return emit_insn(p, VLC_OP_CHAR, -1, 0, 0, b) >= 0;
         if (node->type1 == AST_SPECIALCHAR) {
+            unsigned char c = (unsigned char)node->u.con.value.cVal;
+            if (c == (unsigned char)'b' || c == (unsigned char)'B')
+                return emit_insn(p, VLC_OP_WORD_BOUNDARY, -1, 0, 0, c) >= 0;
             uint8_t bits[32] = {0}; bool neg = false;
-            if (fill_special_shorthand(bits, (unsigned char)node->u.con.value.cVal, &neg)) {
+            if (fill_special_shorthand(bits, c, &neg)) {
                 return emit_insn(p, VLC_OP_CLASS, -1, 0, add_char_class(p, bits, neg), 0) >= 0;
             }
         }

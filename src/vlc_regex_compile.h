@@ -57,6 +57,7 @@ typedef enum {
     VLC_OP_ANCHOR_EOS_NL, /* $ e \Z: fine subject o prima del \n finale */
     VLC_OP_MARK,          /* slot = registro: memorizza sp all'inizio di un'iterazione */
     VLC_OP_LOOP_BACK,     /* target = inizio ciclo; esce se l'iterazione non ha consumato nulla */
+    VLC_OP_WORD_BOUNDARY, /* \b (ch='b') or \B (ch='B'): zero-width word boundary */
     VLC_OP_MATCH
 } vlc_op_t;
 

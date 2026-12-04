@@ -29,6 +29,12 @@
 #define VLC_VM_MAX_BACKTRACK_STEPS 10000000u
 #endif
 
+/* Word character for \b/\B: ASCII definition (same as PCRE2 default). */
+static inline bool is_word_char(uint8_t c) {
+    return c == '_' || (c >= '0' && c <= '9') ||
+           (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+}
+
 typedef struct
 {
     size_t pc;
@@ -506,6 +512,15 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
                 }
                 break;
 
+            case VLC_OP_WORD_BOUNDARY: {
+                bool prev_word = (sp > 0) && is_word_char(subject[sp - 1]);
+                bool curr_word = (sp < subject_len) && is_word_char(subject[sp]);
+                bool is_boundary = (prev_word != curr_word);
+                if ((in->ch == (uint8_t)'b') == is_boundary) pc++;
+                else goto backtrack;
+                break;
+            }
+
             case VLC_OP_MATCH:
                 if (ovector_size > 0) {
                     memcpy(ovector, slots, ovector_size * sizeof(size_t));
@@ -514,6 +529,13 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
                 if (stack_heap) free(stack);
                 if (slots_heap) free(slots);
                 return VLC_MATCH_OK;
+
+            default:
+                /* Unknown opcode: defensive error instead of infinite loop. */
+                free_bt_stack(stack, stack_top);
+                if (stack_heap) free(stack);
+                if (slots_heap) free(slots);
+                return VLC_MATCH_ERROR;
         }
         continue;
 
