@@ -174,6 +174,15 @@ int main(void) {
     check_pair("\\p{InBasic_Latin}+", "Hello\xC3\xA8");
     check_pair("\\P{InBasic_Latin}+", "Hello\xC3\xA8");
     check_pair("[\\p{Latin}\\p{InCyrillic}]+", "abc\xD0\x94!");
+    /* subroutine ricorsive: (?R), (?1), (?-1), (?&name) */
+    check_pair("\\((?:[^()]++|(?R))*\\)", "((a + b) * (c - (d / e)))");
+    check_pair("\\((?:[^()]++|(?R))*\\)", "((a + b)");
+    check_pair("^(a(?1)?b)$", "aaabbb");
+    check_pair("^(a(?1)?b)$", "aaabb");
+    check_pair("^(a(?-1)?b)$", "aabb");
+    check_pair("(?<expr>\\((?:[^()]++|(?&expr))*\\))", "x = (1 + (2 * (3 + 4))) + y");
+    check_pair("^(?<p>a(?&p)a|a)$", "aaaaa");
+    check_pair("^(?<p>a(?&p)a|a)$", "aaaa");
     check_pair("(?i)\xC3\xA8+", "\xC3\x88\xC3\xA8");
     check_pair("(?i)[\xC3\xA0-\xC3\xA9]+", "\xC3\x80\xC3\x88\xC3\xA9");
     /* quick-reject O(N) su .*x */

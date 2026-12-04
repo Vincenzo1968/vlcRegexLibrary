@@ -117,13 +117,43 @@ static inline bool is_word_char(uint8_t c) {
            (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
 }
 
+typedef struct {
+    size_t ret_pc;
+    uint32_t gid;
+    size_t *saved_slots;
+} vlc_call_frame_t;
+
 typedef struct
 {
     size_t pc;
     size_t sp;
     size_t *saved_slots;
+    vlc_call_frame_t *saved_calls;
+    uint32_t call_depth;
     uint32_t restore; /* 0 = normal frame; r+1 = restore marks[r] = sp */
 } vlc_bt_frame_t;
+
+static void free_call_frames(vlc_call_frame_t *cf, uint32_t depth) {
+    if (!cf) return;
+    for (uint32_t i = 0; i < depth; i++) free(cf[i].saved_slots);
+    free(cf);
+}
+
+static vlc_call_frame_t *clone_call_frames(const vlc_call_frame_t *src, uint32_t depth, size_t slot_count, size_t ovector_size) {
+    if (depth == 0) return NULL;
+    vlc_call_frame_t *dst = calloc(depth, sizeof(vlc_call_frame_t));
+    if (!dst) return NULL;
+    for (uint32_t i = 0; i < depth; i++) {
+        dst[i].ret_pc = src[i].ret_pc;
+        dst[i].gid = src[i].gid;
+        if (src[i].saved_slots && ovector_size > 0) {
+            dst[i].saved_slots = malloc(slot_count * sizeof(size_t));
+            if (!dst[i].saved_slots) { free_call_frames(dst, i); return NULL; }
+            memcpy(dst[i].saved_slots, src[i].saved_slots, ovector_size * sizeof(size_t));
+        }
+    }
+    return dst;
+}
 
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((weak))
@@ -162,6 +192,7 @@ static bool class_matches_byte(const vlc_char_class_t *cls, uint8_t b) {
 static void free_bt_stack(vlc_bt_frame_t *stack, size_t stack_top) {
     for (size_t i = 0; i < stack_top; i++) {
         free(stack[i].saved_slots);
+        free_call_frames(stack[i].saved_calls, stack[i].call_depth);
     }
 }
 
@@ -193,6 +224,7 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
     size_t marks[VLC_MAX_MARKS];
     for (size_t i = 0; i < VLC_MAX_MARKS; i++) marks[i] = (size_t)-1;
     size_t bt_marks[VLC_MAX_BT_MARKS] = {0}, look_saved_sp[VLC_MAX_BT_MARKS] = {0}, look_saved_bt[VLC_MAX_BT_MARKS] = {0};
+    vlc_call_frame_t call_stack[VLC_MAX_CALL_DEPTH]; uint32_t call_depth = 0; memset(call_stack, 0, sizeof(call_stack));
 
     size_t pc = 0;
     size_t sp = init_sp;
@@ -301,7 +333,8 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
                                 ? realloc(stack, new_cap * sizeof(vlc_bt_frame_t))
                                 : malloc(new_cap * sizeof(vlc_bt_frame_t));
                             if (!tmp) {
-                                free_bt_stack(stack, stack_top);
+                                while (call_depth > 0) free(call_stack[--call_depth].saved_slots);
+                free_bt_stack(stack, stack_top);
                                 if (stack_heap) free(stack);
                                 if (slots_heap) free(slots);
                                 return VLC_MATCH_ERROR;
@@ -313,14 +346,16 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
                         if (need_slot_snap) {
                             snap = malloc(slot_count * sizeof(size_t));
                             if (!snap) {
-                                free_bt_stack(stack, stack_top);
+                                while (call_depth > 0) free(call_stack[--call_depth].saved_slots);
+                free_bt_stack(stack, stack_top);
                                 if (stack_heap) free(stack);
                                 if (slots_heap) free(slots);
                                 return VLC_MATCH_ERROR;
                             }
                             memcpy(snap, slots, ovector_size * sizeof(size_t));
                         }
-                        stack[stack_top++] = (vlc_bt_frame_t){ .pc = pc + 1, .sp = bsp, .saved_slots = snap };
+                        vlc_call_frame_t *csnap = (call_depth > 0) ? clone_call_frames(call_stack, call_depth, slot_count, ovector_size) : NULL;
+                        stack[stack_top++] = (vlc_bt_frame_t){ .pc = pc + 1, .sp = bsp, .saved_slots = snap, .saved_calls = csnap, .call_depth = call_depth };
                         bsp++;
                         while (bsp < sp && (subject[bsp] & 0xC0u) == 0x80u) bsp++;
                     }
@@ -341,7 +376,8 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
                         ? realloc(stack, new_cap * sizeof(vlc_bt_frame_t))
                         : malloc(new_cap * sizeof(vlc_bt_frame_t));
                     if (!tmp) {
-                        free_bt_stack(stack, stack_top);
+                        while (call_depth > 0) free(call_stack[--call_depth].saved_slots);
+                free_bt_stack(stack, stack_top);
                         if (stack_heap) free(stack);
                         if (slots_heap) free(slots);
                         return VLC_MATCH_ERROR;
@@ -358,7 +394,8 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
                 if (need_slot_snap) {
                     snap = malloc(slot_count * sizeof(size_t));
                     if (!snap) {
-                        free_bt_stack(stack, stack_top);
+                        while (call_depth > 0) free(call_stack[--call_depth].saved_slots);
+                free_bt_stack(stack, stack_top);
                         if (stack_heap) free(stack);
                         if (slots_heap) free(slots);
                         return VLC_MATCH_ERROR;
@@ -366,10 +403,13 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
                     memcpy(snap, slots, ovector_size * sizeof(size_t));
                 }
 
+                vlc_call_frame_t *csnap = (call_depth > 0) ? clone_call_frames(call_stack, call_depth, slot_count, ovector_size) : NULL;
                 stack[stack_top++] = (vlc_bt_frame_t){
                     .pc = alt_pc,
                     .sp = sp,
-                    .saved_slots = snap
+                    .saved_slots = snap,
+                    .saved_calls = csnap,
+                    .call_depth = call_depth
                 };
                 pc++;
                 break;
@@ -397,7 +437,8 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
 
             case VLC_OP_MARK: {
                 if (in->slot >= VLC_MAX_MARKS) {
-                    free_bt_stack(stack, stack_top);
+                    while (call_depth > 0) free(call_stack[--call_depth].saved_slots);
+                free_bt_stack(stack, stack_top);
                     if (stack_heap) free(stack);
                     if (slots_heap) free(slots);
                     return VLC_MATCH_ERROR;
@@ -408,7 +449,8 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
                         ? realloc(stack, new_cap * sizeof(vlc_bt_frame_t))
                         : malloc(new_cap * sizeof(vlc_bt_frame_t));
                     if (!tmp) {
-                        free_bt_stack(stack, stack_top);
+                        while (call_depth > 0) free(call_stack[--call_depth].saved_slots);
+                free_bt_stack(stack, stack_top);
                         if (stack_heap) free(stack);
                         if (slots_heap) free(slots);
                         return VLC_MATCH_ERROR;
@@ -564,10 +606,36 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
                 }
                 pc++; break;
             }
+            case VLC_OP_CALL: {
+                uint32_t gid = in->slot;
+                if (!prog->group_entry || gid > prog->capture_count || prog->group_entry[gid] < 0 || call_depth >= VLC_MAX_CALL_DEPTH) goto backtrack;
+                size_t *snap = NULL;
+                if (need_slot_snap) {
+                    snap = malloc(slot_count * sizeof(size_t));
+                    if (!snap) goto backtrack;
+                    memcpy(snap, slots, ovector_size * sizeof(size_t));
+                }
+                call_stack[call_depth++] = (vlc_call_frame_t){ .ret_pc = pc + 1, .gid = gid, .saved_slots = snap };
+                pc = (size_t)prog->group_entry[gid];
+                break;
+            }
+            case VLC_OP_RETURN: {
+                uint32_t gid = in->slot;
+                if (call_depth > 0 && call_stack[call_depth - 1].gid == gid) {
+                    vlc_call_frame_t cf = call_stack[--call_depth];
+                    if (ovector_size > 0 && cf.saved_slots) memcpy(slots, cf.saved_slots, ovector_size * sizeof(size_t));
+                    free(cf.saved_slots);
+                    pc = cf.ret_pc;
+                } else {
+                    pc++;
+                }
+                break;
+            }
             case VLC_OP_MATCH:
                 if (ovector_size > 0) {
                     memcpy(ovector, slots, ovector_size * sizeof(size_t));
                 }
+                while (call_depth > 0) free(call_stack[--call_depth].saved_slots);
                 free_bt_stack(stack, stack_top);
                 if (stack_heap) free(stack);
                 if (slots_heap) free(slots);
@@ -575,6 +643,7 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
 
             default:
                 /* Unknown opcode: defensive error instead of infinite loop. */
+                while (call_depth > 0) free(call_stack[--call_depth].saved_slots);
                 free_bt_stack(stack, stack_top);
                 if (stack_heap) free(stack);
                 if (slots_heap) free(slots);
@@ -584,6 +653,7 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
 
     backtrack:
         if (stack_top == 0) {
+            while (call_depth > 0) free(call_stack[--call_depth].saved_slots);
             if (stack_heap) free(stack);
             if (slots_heap) free(slots);
             return VLC_MATCH_NOMATCH;
@@ -592,6 +662,12 @@ static int run_from_pos(const vlc_bytecode_prog_t *prog,
         if (f.restore) {
             marks[f.restore - 1u] = f.sp;
             goto backtrack;
+        }
+        while (call_depth > 0) free(call_stack[--call_depth].saved_slots);
+        if (f.call_depth > 0 && f.saved_calls) {
+            memcpy(call_stack, f.saved_calls, f.call_depth * sizeof(vlc_call_frame_t));
+            call_depth = f.call_depth;
+            free(f.saved_calls);
         }
         pc = f.pc;
         sp = f.sp;

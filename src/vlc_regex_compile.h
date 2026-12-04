@@ -37,6 +37,7 @@ extern "C" {
 #define VLC_MAX_CLASS_RANGES 64
 #define VLC_MAX_CLASS_PROPS 16
 #define VLC_MAX_BT_MARKS 64
+#define VLC_MAX_CALL_DEPTH 64
 
 typedef enum {
     VLC_OP_NOP = 0,
@@ -71,6 +72,8 @@ typedef enum {
     VLC_OP_NAMED_BACKREF,
     VLC_OP_UTF8_CHAR,
     VLC_OP_UPROP,
+    VLC_OP_CALL,
+    VLC_OP_RETURN,
     VLC_OP_MATCH
 } vlc_op_t;
 
@@ -129,6 +132,7 @@ typedef struct {
     uint32_t bt_mark_count;
     const RegexNamedGroup *named_groups;
     int named_group_count;
+    int32_t *group_entry;
     bool needs_ast_fallback;
     bool compile_error;
 } vlc_bytecode_prog_t;

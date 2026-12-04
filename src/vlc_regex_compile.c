@@ -619,6 +619,17 @@ static bool emit_node(vlc_bytecode_prog_t *p, const nodeType *node) {
             }
             case AST_BACKREF:
                 return emit_insn(p, VLC_OP_BACKREF, -1, (uint32_t)node->groupId, 0, 0) >= 0;
+            case AST_RECURSE:
+            case AST_REL_RECURSE:
+                return emit_insn(p, VLC_OP_CALL, -1, (uint32_t)node->groupId, 0, 0) >= 0;
+            case AST_NAMED_RECURSE: {
+                const char *nm = node->u.con.value.strVal;
+                for (int i = 0; nm && i < p->named_group_count; i++) {
+                    if (strcmp(p->named_groups[i].name, nm) == 0 && p->named_groups[i].count > 0)
+                        return emit_insn(p, VLC_OP_CALL, -1, (uint32_t)p->named_groups[i].groupIds[0], 0, 0) >= 0;
+                }
+                p->compile_error = true; return false;
+            }
             case AST_NAMED_BACKREF: {
                 const char *nm = node->u.con.value.strVal;
                 for (int i = 0; nm && i < p->named_group_count; i++) {
@@ -665,8 +676,10 @@ static bool emit_node(vlc_bytecode_prog_t *p, const nodeType *node) {
             int gid = node->groupId;
             bool saved_ci = p->case_insensitive;
             if (gid > 0 && emit_insn(p, VLC_OP_SAVE, -1, (uint32_t)(gid * 2), 0, 0) < 0) return false;
+            if (gid > 0 && (uint32_t)gid <= p->capture_count) p->group_entry[gid] = (int32_t)p->code_len;
             if (!emit_node(p, child)) { p->case_insensitive = saved_ci; return false; }
             p->case_insensitive = saved_ci;
+            if (gid > 0 && emit_insn(p, VLC_OP_RETURN, -1, (uint32_t)gid, 0, 0) < 0) return false;
             if (gid > 0 && emit_insn(p, VLC_OP_SAVE, -1, (uint32_t)(gid * 2 + 1), 0, 0) < 0) return false;
             return true;
         }
@@ -752,7 +765,12 @@ vlc_bytecode_prog_t *vlc_regex_compile_ast_ex(AstArena *arena, const nodeType *a
     if (!prog) return NULL;
     memset(prog, 0, sizeof(*prog)); prog->arena = arena; prog->ast_root = ast_root; prog->capture_count = capture_count; prog->named_groups = named_groups; prog->named_group_count = named_group_count;
     analyze_prefix(prog, ast_root);
-    if (emit_insn(prog, VLC_OP_SAVE, -1, 0, 0, 0) < 0 || !emit_node(prog, ast_root) ||
+    prog->group_entry = prog_alloc(prog, ((size_t)capture_count + 1u) * sizeof(int32_t));
+    if (!prog->group_entry) return NULL;
+    for (uint32_t i = 0; i <= capture_count; i++) prog->group_entry[i] = -1;
+    if (emit_insn(prog, VLC_OP_SAVE, -1, 0, 0, 0) < 0) return NULL;
+    prog->group_entry[0] = (int32_t)prog->code_len;
+    if (!emit_node(prog, ast_root) || emit_insn(prog, VLC_OP_RETURN, -1, 0, 0, 0) < 0 ||
         emit_insn(prog, VLC_OP_SAVE, -1, 1, 0, 0) < 0 || emit_insn(prog, VLC_OP_MATCH, -1, 0, 0, 0) < 0) return NULL;
     for (size_t i = 0; i < prog->code_len; i++) {
         if (prog->code[i].flags & 1) { prog->has_ci = true; break; }
