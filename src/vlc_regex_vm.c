@@ -642,7 +642,8 @@ int vlc_vm_exec(const vlc_bytecode_prog_t *prog,
     }
 
     // Direct fast-path for repeated single-atom patterns: SAVE 0 -> CHAR_PLUS|CLASS_PLUS -> SAVE 1 -> MATCH */
-    if (prog->code_len == 4 &&
+    if (!prog->has_ci &&
+        prog->code_len == 4 &&
         prog->code[0].op == VLC_OP_SAVE && prog->code[0].slot == 0 &&
         prog->code[2].op == VLC_OP_SAVE && prog->code[2].slot == 1 &&
         prog->code[3].op == VLC_OP_MATCH) {
