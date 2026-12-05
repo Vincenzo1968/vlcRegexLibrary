@@ -54,7 +54,7 @@ static bool jit_supported(const vlc_bytecode_prog_t *prog) {
             case VLC_OP_JUMP: case VLC_OP_SPLIT: case VLC_OP_SAVE:
             case VLC_OP_ANCHOR_BOS: case VLC_OP_ANCHOR_EOS: case VLC_OP_ANCHOR_EOS_NL:
             case VLC_OP_ANCHOR_BOL: case VLC_OP_ANCHOR_EOL:
-            case VLC_OP_WORD_BOUNDARY: case VLC_OP_MATCH:
+            case VLC_OP_WORD_BOUNDARY: case VLC_OP_MATCH: case VLC_OP_RETURN:
                 break;
 
             default:
@@ -140,7 +140,7 @@ vlc_jit_prog_t *vlc_jit_compile(const vlc_bytecode_prog_t *prog) {
         bool dotall = (in->flags & 2) != 0;
 
         switch (in->op) {
-            case VLC_OP_NOP: break;
+            case VLC_OP_NOP: case VLC_OP_RETURN: break;  /* RETURN: call_depth always 0 in JIT (CALL unsupported) */
             case VLC_OP_SAVE:
                 if (in->slot < 16) {
                     emit_b(&b, 0x49); emit_b(&b, 0x89); emit_b(&b, 0x9E); emit_u32(&b, in->slot * 8u); /* mov [r14+slot*8], rbx */
@@ -287,7 +287,7 @@ vlc_jit_prog_t *vlc_jit_compile(const vlc_bytecode_prog_t *prog) {
                 }
                 /* Push range backtrack frame if rbx > rdx + min_r (and not immediately followed by SAVE 1 + MATCH) */
                 bool at_end = (pc + 2 < prog->code_len && prog->code[pc + 1].op == VLC_OP_SAVE && prog->code[pc + 1].slot == 1 && prog->code[pc + 2].op == VLC_OP_MATCH);
-                if (!at_end && (max_r == (size_t)-1 || max_r > min_r)) {
+                if (!(in->flags & 0x04) && !at_end && (max_r == (size_t)-1 || max_r > min_r)) {
                     emit_b(&b, 0x48); emit_b(&b, 0x8D); emit_b(&b, 0x82); emit_u32(&b, (uint32_t)min_r); /* lea rax, [rdx + min_r] (min_pos) */
                     emit_b(&b, 0x48); emit_b(&b, 0x39); emit_b(&b, 0xC3); /* cmp rbx, rax */
                     emit_b(&b, 0x0F); emit_b(&b, 0x86); size_t j_skip_bt = b.len; emit_u32(&b, 0); /* jbe rel32 */

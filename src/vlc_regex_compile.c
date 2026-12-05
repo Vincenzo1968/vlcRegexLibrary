@@ -236,7 +236,11 @@ static bool extract_prefix_rec(const nodeType *node, uint8_t *buf, size_t cap, s
           if (n == 0 || *out_len + n > cap) { *hit_stop = true; return (*out_len > 0); }
           memcpy(buf + *out_len, e, n); *out_len += n; return true;
       } }
-    if (node->type != typeOpr) { if (node->type1 != AST_EMPTY) *hit_stop = true; return (*out_len > 0); }
+    if (node->type != typeOpr) {
+        if (node->type1 == AST_INLINE_FLAGS && *out_len == 0) return true; /* leading (?i)/(?s)/... : transparent */
+        if (node->type1 != AST_EMPTY) *hit_stop = true;
+        return (*out_len > 0);
+    }
     switch (node->type1) {
         case AST_GROUP: case AST_NAMED_GROUP: case AST_NONCAP_GROUP: case AST_ATOMIC_GROUP:
             if (node->u.opr.nops >= 1) return extract_prefix_rec(node->u.opr.op[node->u.opr.nops - 1], buf, cap, out_len, hit_stop);
@@ -963,6 +967,58 @@ static bool ast_has_recursion(const nodeType *n) {
     return false;
 }
 
+/* ---- Auto-possessification (PCRE2-style) ----
+ * A greedy repetition of a single char/class needs no backtrack frames when
+ * the next consuming instruction can never match a character of the repeated
+ * set: backtracking to a shorter run cannot change the outcome.
+ * flags bit 0x04 marks such repetitions atomic (VM and JIT skip the frames).
+ * Conservative: only non-caseless repetitions; class analysis on ASCII tabs. */
+static bool vlc_is_word_byte(uint8_t c) {
+    return c == '_' || (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+}
+static bool class_pure_ascii(const vlc_char_class_t *c) {
+    if (c->negated) return false;
+    for (int b = 128; b < 256; b++) if (c->tab[b] != 0) return false;
+    return true;
+}
+static void auto_possessify(vlc_bytecode_prog_t *p) {
+    for (size_t pc = 0; pc < p->code_len; pc++) {
+        vlc_insn_t *in = &p->code[pc];
+        bool is_char  = (in->op == VLC_OP_CHAR_PLUS  || in->op == VLC_OP_CHAR_STAR  || in->op == VLC_OP_CHAR_REPEAT);
+        bool is_class = (in->op == VLC_OP_CLASS_PLUS || in->op == VLC_OP_CLASS_STAR || in->op == VLC_OP_CLASS_REPEAT);
+        if ((!is_char && !is_class) || (in->flags & 1)) continue;
+        const vlc_char_class_t *cc = NULL;
+        if (is_class) { if (in->class_id >= p->classes_len) continue; cc = &p->classes[in->class_id]; }
+        size_t nx = pc + 1;
+        while (nx < p->code_len) {
+            vlc_op_t o = p->code[nx].op;
+            if (o == VLC_OP_NOP || o == VLC_OP_SAVE || o == VLC_OP_SAVE_END || o == VLC_OP_RETURN) { nx++; continue; }
+            break;
+        }
+        if (nx >= p->code_len) continue;
+        const vlc_insn_t *next = &p->code[nx];
+        bool atomic = false;
+        if (next->op == VLC_OP_MATCH) atomic = true;
+        else if (next->op == VLC_OP_CHAR && !(next->flags & 1))
+            atomic = is_char ? (next->ch != in->ch) : (cc->tab[next->ch] == 0);
+        else if (next->op == VLC_OP_WORD_BOUNDARY && next->ch == 'b') {
+            if (is_char) atomic = vlc_is_word_byte(in->ch);
+            else if (class_pure_ascii(cc)) {
+                atomic = true;
+                for (int b = 0; b < 128; b++)
+                    if (cc->tab[b] == 1 && !vlc_is_word_byte((uint8_t)b)) { atomic = false; break; }
+            }
+        } else if (next->op == VLC_OP_CLASS && !(next->flags & 1) && is_class &&
+                   next->class_id < p->classes_len && class_pure_ascii(cc)) {
+            const vlc_char_class_t *nc = &p->classes[next->class_id];
+            atomic = true;
+            for (int b = 0; b < 128; b++)
+                if (cc->tab[b] == 1 && nc->tab[b] == 1) { atomic = false; break; }
+        }
+        if (atomic) in->flags |= 0x04;
+    }
+}
+
 vlc_bytecode_prog_t *vlc_regex_compile_ast(AstArena *arena, const nodeType *ast_root, uint32_t capture_count) {
     return vlc_regex_compile_ast_ex(arena, ast_root, capture_count, NULL, 0);
 }
@@ -994,9 +1050,16 @@ vlc_bytecode_prog_t *vlc_regex_compile_ast_flags(AstArena *arena, const nodeType
         if (prog->code[i].flags & 1) { prog->has_ci = true; break; }
     }
     if (prog->has_ci) {
-        prog->is_pure_literal = false;
-        prog->has_literal_prefix = false;
-        prog->literal_prefix_len = 0;
+        /* Keep an ASCII literal prefix usable under (?i): the candidate scan and
+         * the pure-literal fast path fold case (ASCII) exactly like the VM. */
+        bool ascii_prefix = prog->has_literal_prefix;
+        for (size_t k = 0; k < prog->literal_prefix_len; k++)
+            if (prog->literal_prefix[k] >= 0x80) { ascii_prefix = false; break; }
+        if (!ascii_prefix) {
+            prog->is_pure_literal = false;
+            prog->has_literal_prefix = false;
+            prog->literal_prefix_len = 0;
+        }
         bool start_ci = (prog->initial_flags & 1u) != 0;
         memset(prog->start_bitmap, 0, sizeof(prog->start_bitmap));
         prog->has_start_bitmap = (!prog->anchored_bol && compute_start_bits_ci(ast_root, prog->start_bitmap, &start_ci));
@@ -1030,6 +1093,7 @@ vlc_bytecode_prog_t *vlc_regex_compile_ast_flags(AstArena *arena, const nodeType
             prog->has_lead_plus_skip = true;
     }
     uint8_t rb = 0; if (!prog->has_ci && !ast_has_verb(ast_root) && extract_required_char(ast_root, &rb)) { prog->required_char = rb; prog->has_required_char = true; }
+    auto_possessify(prog);
     return prog->compile_error ? NULL : prog;
 }
 

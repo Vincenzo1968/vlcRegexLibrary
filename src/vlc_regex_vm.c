@@ -23,6 +23,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#if defined(__SSE2__)
+#include <emmintrin.h>
+#endif
 
 #include "vlc_regex_vm.h"
 #include "vlc_regex_jit.h"
@@ -341,7 +344,7 @@ static int run_from_pos_ex(const vlc_bytecode_prog_t *prog,
                                prog->code[npc].op == VLC_OP_SAVE &&
                                prog->code[npc].slot == 1 &&
                                prog->code[npc + 1].op == VLC_OP_MATCH);
-                if (!at_end && sp > min_pos) {
+                if (!(in->flags & 0x04) && !at_end && sp > min_pos) {
                     size_t bsp = sp;
                     if (1) {
                         if (stack_top == stack_cap) {
@@ -795,6 +798,32 @@ static int run_from_pos_ex(const vlc_bytecode_prog_t *prog,
     return VLC_MATCH_NOMATCH;
 }
 
+/* Case-insensitive (ASCII fold) search for a letter, 16 bytes at a time. */
+static const uint8_t *ci_memchr_letter(const uint8_t *s, size_t n, uint8_t c) {
+    const uint8_t lo = (uint8_t)(c | 0x20u);
+#if defined(__SSE2__)
+    const __m128i vlo = _mm_set1_epi8((char)lo), vbit = _mm_set1_epi8(0x20);
+    size_t i = 0;
+    for (; i + 16 <= n; i += 16) {
+        __m128i v = _mm_loadu_si128((const __m128i *)(s + i));
+        uint32_t m = (uint32_t)_mm_movemask_epi8(_mm_cmpeq_epi8(_mm_or_si128(v, vbit), vlo));
+        if (m) return s + i + (unsigned)__builtin_ctz(m);
+    }
+    for (; i < n; i++) if ((uint8_t)(s[i] | 0x20u) == lo) return s + i;
+#else
+    for (size_t i = 0; i < n; i++) if ((uint8_t)(s[i] | 0x20u) == lo) return s + i;
+#endif
+    return NULL;
+}
+static bool ci_prefix_eq(const uint8_t *s, const uint8_t *p, size_t n) {
+    for (size_t k = 0; k < n; k++) {
+        uint8_t a = s[k], b = p[k];
+        if (a == b) continue;
+        uint8_t la = (uint8_t)(a | 0x20u), lb = (uint8_t)(b | 0x20u);
+        if (la != lb || la < 'a' || la > 'z') return false;
+    }
+    return true;
+}
 static const uint8_t *find_next_candidate(const vlc_bytecode_prog_t *prog,
                                           const uint8_t *subject,
                                           size_t subject_len,
@@ -805,10 +834,14 @@ static const uint8_t *find_next_candidate(const vlc_bytecode_prog_t *prog,
 
     const uint8_t first = prog->literal_prefix[0];
     const size_t plen = prog->literal_prefix_len;
+    const bool ci = prog->has_ci;
+    const bool first_is_letter = ((first | 0x20u) >= 'a' && (first | 0x20u) <= 'z');
     size_t pos = start_pos;
 
     while (pos < subject_len) {
-        const uint8_t *hit = memchr(subject + pos, (int)first, subject_len - pos);
+        const uint8_t *hit;
+        if (ci && first_is_letter) hit = ci_memchr_letter(subject + pos, subject_len - pos, first);
+        else hit = memchr(subject + pos, (int)first, subject_len - pos);
         if (!hit) {
             return subject + subject_len;
         }
@@ -817,7 +850,8 @@ static const uint8_t *find_next_candidate(const vlc_bytecode_prog_t *prog,
             return hit;
         }
         if (idx + plen <= subject_len &&
-            memcmp(hit, prog->literal_prefix, plen) == 0) {
+            (ci ? ci_prefix_eq(hit, prog->literal_prefix, plen)
+                : memcmp(hit, prog->literal_prefix, plen) == 0)) {
             return hit;
         }
         pos = idx + 1;
