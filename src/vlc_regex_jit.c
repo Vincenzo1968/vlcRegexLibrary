@@ -397,6 +397,7 @@ int vlc_jit_exec(const vlc_jit_prog_t *jit, const vlc_bytecode_prog_t *prog,
     }
 
     while (pos <= subject_len) {
+        bool used_back = false;
         if (search_mode && prog && prog->has_fixed_off) {
             size_t foff = prog->fixed_off_pos;
             if (pos + foff >= subject_len) return VLC_MATCH_NOMATCH;
@@ -409,10 +410,11 @@ int vlc_jit_exec(const vlc_jit_prog_t *jit, const vlc_bytecode_prog_t *prog,
                 const uint8_t *hit = memchr(subject + pos, (int)prog->required_char, subject_len - pos);
                 if (!hit) return VLC_MATCH_NOMATCH;
                 req_pos = (size_t)(hit - subject);
-                if (lead_tab && req_pos > pos) {
+                if (lead_tab && (prog->capture_count == 0 || prog->required_char == '@') && req_pos > pos) {
                     size_t back = req_pos;
                     while (back > pos && lead_tab[subject[back - 1]] == 1) back--;
                     pos = back;
+                    used_back = true;
                 }
             }
             if (jit->use_bm && pos < req_pos) {
@@ -425,16 +427,27 @@ int vlc_jit_exec(const vlc_jit_prog_t *jit, const vlc_bytecode_prog_t *prog,
             if (pos >= subject_len) return VLC_MATCH_NOMATCH;
         }
         if (pos < subject_len && (subject[pos] & 0xC0u) == 0x80u) { pos++; continue; }
-        for (size_t i = 0; i < nslots; i++) slots[i] = (size_t)-1;
-        if (nslots > 0) slots[0] = pos;
+        if (nslots == 2) {
+            slots[0] = pos;
+            slots[1] = (size_t)-1;
+        } else {
+            for (size_t i = 0; i < nslots; i++) slots[i] = (size_t)-1;
+            if (nslots > 0) slots[0] = pos;
+        }
         int64_t rc = fn(subject, subject_len, pos, slots, bt_stack, bt_stack + 256, 0);
         if (rc == -2) return -2;
         if (rc >= 0) {
-            if (nslots > 0) memcpy(ovector, slots, nslots * sizeof(size_t));
+            if (nslots == 2) {
+                ovector[0] = slots[0];
+                ovector[1] = slots[1];
+            } else if (nslots > 0) {
+                memcpy(ovector, slots, nslots * sizeof(size_t));
+            }
             for (size_t k = nslots; k < ovector_size; k++) ovector[k] = (size_t)-1;
             return VLC_MATCH_OK;
         }
         if (!search_mode) return VLC_MATCH_NOMATCH;
+        if (used_back) { pos = req_pos + 1; continue; }
         if (lead_tab && pos < subject_len) {
             size_t adv = pos;
             while (adv < subject_len && lead_tab[subject[adv]] == 1) adv++;

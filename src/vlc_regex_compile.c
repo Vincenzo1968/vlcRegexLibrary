@@ -484,8 +484,9 @@ static bool extract_required_char(const nodeType *n, uint8_t *b) {
         bool h1 = extract_required_char(n->u.opr.op[1], &b1);
         bool h0 = extract_required_char(n->u.opr.op[0], &b0);
         if (h0 && h1) {
-            bool r0 = (b0 == '@' || b0 == ':' || b0 == '/' || b0 == '-' || b0 == '_' || b0 == '.');
-            *b = r0 ? b0 : b1;
+            int p0 = (b0 == '@') ? 3 : ((b0 == ':' || b0 == '/' || b0 == '%' || b0 == '+') ? 2 : ((b0 == '-' || b0 == '_' || b0 == '.') ? 1 : 0));
+            int p1 = (b1 == '@') ? 3 : ((b1 == ':' || b1 == '/' || b1 == '%' || b1 == '+') ? 2 : ((b1 == '-' || b1 == '_' || b1 == '.') ? 1 : 0));
+            *b = (p0 > p1) ? b0 : b1;
             return true;
         }
         if (h1) { *b = b1; return true; }
