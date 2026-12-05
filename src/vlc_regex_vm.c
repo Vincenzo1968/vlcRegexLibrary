@@ -982,6 +982,12 @@ static int vlc_vm_exec_internal(const vlc_bytecode_prog_t *prog,
         }
     }
 
+    if (prog->jit && exec_flags == 0 && !prog->needs_ast_fallback && !prog->has_literal_prefix) {
+        bool can_search = !prog->starts_bos;
+        int rc = vlc_jit_exec((const vlc_jit_prog_t *)prog->jit, prog, subject, subject_len, start_offset, can_search, ovector, ovector_size);
+        if (rc != -2) return rc;
+    }
+
     size_t pos = start_offset;
     while (pos <= subject_len) {
         /* With VLCREGEX_ANCHORED the match must start exactly at start_offset: no skipping ahead. */
