@@ -439,6 +439,33 @@ int vlc_jit_exec(const vlc_jit_prog_t *jit, const vlc_bytecode_prog_t *prog,
             const uint8_t *hit = memchr(subject + pos + foff, (int)prog->fixed_off_char, subject_len - (pos + foff));
             if (!hit) return VLC_MATCH_NOMATCH;
             pos = (size_t)(hit - subject) - foff;
+        } else if (search_mode && prog && prog->literal_suffix_len >= 2) {
+            size_t slen = prog->literal_suffix_len;
+            uint8_t last_c = prog->literal_suffix[slen - 1];
+            if (req_pos == (size_t)-1 || req_pos < pos + slen - 1) {
+                size_t scan = pos + slen - 1;
+                while (true) {
+                    if (scan >= subject_len) return VLC_MATCH_NOMATCH;
+                    const uint8_t *hit = memchr(subject + scan, (int)last_c, subject_len - scan);
+                    if (!hit) return VLC_MATCH_NOMATCH;
+                    size_t hpos = (size_t)(hit - subject);
+                    if (hpos >= pos + slen - 1 && memcmp(subject + hpos - (slen - 1), prog->literal_suffix, slen) == 0) {
+                        req_pos = hpos - (slen - 1);
+                        break;
+                    }
+                    scan = hpos + 1;
+                }
+                if (lead_tab && req_pos > pos) {
+                    size_t back = req_pos;
+                    while (back > pos && lead_tab[subject[back - 1]] == 1) back--;
+                    if (back > pos + 1 && subject[back - 1] == '@' && lead_tab[subject[back - 2]] == 1) {
+                        back--;
+                        while (back > pos && lead_tab[subject[back - 1]] == 1) back--;
+                        used_back = true;
+                    }
+                    pos = back;
+                }
+            }
         } else if (search_mode && prog && prog->has_required_char) {
             if (req_pos == (size_t)-1 || req_pos < pos) {
                 if (pos >= subject_len) return VLC_MATCH_NOMATCH;

@@ -27,6 +27,22 @@ Syntax alignment targets **PCRE2 10.42**.
   * Variable-length lookbehinds (e.g. `(?<=a*)`) are accepted in the AST and left to the execution engine.
   * Subjects are expected to be valid UTF-8 and are not validated up front. A byte sequence that is not valid UTF-8 (invalid, truncated, overlong, surrogate or above U+10FFFF) is never matched by `.`, by a character class or by a Unicode property; ASCII literals around it still match. `start_offset` must fall on a character boundary, otherwise `vlc_vm_exec` returns `VLC_MATCH_ERROR`. PCRE2 in UTF mode instead rejects the whole invalid subject with an error.
 
+## Benchmarks
+
+Comparison between **vlcRegexLibrary** (x86_64 JIT) and **PCRE2 10.42** (`PCRE2_JIT_COMPLETE`) running `test_script/bench_jit` (lower is better; `< 1.00x` means `vlc-JIT` is faster than `PCRE2-JIT`):
+
+| Pattern | Matches | vlc-JIT (ms) | PCRE2-JIT (ms) | Ratio |
+| :--- | ---: | ---: | ---: | ---: |
+| `[A-Za-z]+` | 753,697 | 27.80 | 33.00 | **0.84x** |
+| `\d{4}-\d{2}-\d{2}` | 107,671 | 6.32 | 4.93 | 1.28x |
+| `[^ ]+` | 538,356 | 24.63 | 30.43 | **0.81x** |
+| `\p{Lu}\p{Ll}+` | 53,754 | 29.45 | 26.62 | 1.11x |
+| `\b\w+\b` | 1,615,065 | 90.47 | 74.10 | 1.22x |
+| `\w+ing\b` | 53,544 | 8.37 | 23.32 | **0.36x** |
+| `[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}` | 107,671 | 20.39 | 23.76 | **0.86x** |
+| `(\w+)@(\w+)\.com` | 26,664 | 5.43 | 20.44 | **0.27x** |
+| `(?i)error` | 80,854 | 7.76 | 6.02 | 1.29x |
+
 ## Directory Structure
 
 * `src/` — Core library source files, Flex lexer, Bison grammar, Unicode tables, and public C headers.

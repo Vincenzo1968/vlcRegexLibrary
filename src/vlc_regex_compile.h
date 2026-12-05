@@ -140,6 +140,8 @@ typedef struct {
     uint8_t fixed_off_char;
     uint8_t fixed_off_pos;
     bool has_fixed_off;
+    uint8_t literal_suffix[32];
+    uint8_t literal_suffix_len;
 
     uint32_t capture_count;
     uint32_t mark_count;

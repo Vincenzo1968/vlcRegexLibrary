@@ -1096,6 +1096,19 @@ vlc_bytecode_prog_t *vlc_regex_compile_ast_flags(AstArena *arena, const nodeType
             prog->has_lead_plus_skip = true;
     }
     uint8_t rb = 0; if (!prog->has_ci && !ast_has_verb(ast_root) && extract_required_char(ast_root, &rb)) { prog->required_char = rb; prog->has_required_char = true; }
+    if (!prog->has_ci && !ast_has_verb(ast_root) && prog->code_len >= 2) {
+        uint8_t tmp[32]; uint8_t n = 0;
+        for (size_t i = prog->code_len - 1; i > 0 && n < 32; i--) {
+            vlc_op_t op = prog->code[i].op;
+            if (op == VLC_OP_MATCH || op == VLC_OP_SAVE || op == VLC_OP_RETURN || op == VLC_OP_NOP) continue;
+            if (op == VLC_OP_CHAR && !(prog->code[i].flags & 1)) { tmp[n++] = prog->code[i].ch; continue; }
+            break;
+        }
+        if (n >= 2) {
+            prog->literal_suffix_len = n;
+            for (uint8_t k = 0; k < n; k++) prog->literal_suffix[k] = tmp[n - 1 - k];
+        }
+    }
     auto_possessify(prog);
     return prog->compile_error ? NULL : prog;
 }
