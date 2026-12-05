@@ -139,6 +139,34 @@ int main(void)
         assert(rep != NULL && out_len == 15 && strcmp(rep, "a:1($), b:22($)") == 0);
         free(rep);
         vlcregex_free(re_w);
+
+        /* empty matches: like pcre2test/Perl, every empty match is reported, none is skipped */
+        vlcregex_t *re_d = vlcregex_compile("\\d*", 3, &err);
+        assert(re_d != NULL);
+        assert(vlcregex_find_all(re_d, "ab12", 4, 0, 0, NULL, NULL) == 4);   /* (0,0) (1,1) (2,4) (4,4) */
+        rep = vlcregex_replace(re_d, "ab12", 4, "-", 1, 0, true, &out_len);
+        assert(rep != NULL && strcmp(rep, "-a-b--") == 0);
+        free(rep);
+        vlcregex_free(re_d);
+
+        /* NOTEMPTY backtracks into other alternatives instead of failing */
+        vlcregex_t *re_alt = vlcregex_compile("(|a)", 4, &err);
+        assert(re_alt != NULL);
+        assert(vlcregex_exec_opts(re_alt, "a", 1, 0, VLCREGEX_NOTEMPTY, ov, 8) == VLC_MATCH_OK);
+        assert(ov[0] == 0 && ov[1] == 1);
+        assert(vlcregex_find_all(re_alt, "a", 1, 0, 0, NULL, NULL) == 3);    /* (0,0) (0,1) (1,1) */
+        vlcregex_free(re_alt);
+
+        /* ANCHORED never skips ahead, even with a literal prefix or a start bitmap */
+        vlcregex_t *re_b = vlcregex_compile("b", 1, &err);
+        assert(re_b != NULL);
+        assert(vlcregex_exec_opts(re_b, "ab", 2, 0, VLCREGEX_ANCHORED, ov, 8) == VLC_MATCH_NOMATCH);
+        assert(vlcregex_exec_opts(re_b, "ab", 2, 1, VLCREGEX_ANCHORED, ov, 8) == VLC_MATCH_OK);
+        vlcregex_free(re_b);
+        vlcregex_t *re_bc = vlcregex_compile("[bc]x", 5, &err);
+        assert(re_bc != NULL);
+        assert(vlcregex_exec_opts(re_bc, "abx", 3, 0, VLCREGEX_ANCHORED, ov, 8) == VLC_MATCH_NOMATCH);
+        vlcregex_free(re_bc);
     }
     printf("test_libvlcregex OK\n");
     return 0;

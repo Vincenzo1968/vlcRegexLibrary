@@ -1,13 +1,8 @@
-#define PCRE2_CODE_UNIT_WIDTH 8
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <vlc_regex_parser.h>
-
-#ifdef HAVE_PCRE2
-#include <pcre2.h>
-#endif
 
 static double now_ms(void)
 {
@@ -65,52 +60,12 @@ int main(int argc, char *argv[])
     printf(" REGEX PARSE / COMPILE BENCHMARK (%d iterations x %zu patterns = %.0f ops)\n",
            iterations, num_patterns, total_ops);
     printf("====================================================================================\n");
-    printf("%-28s | %12s | %14s | %16s\n", "Engine", "Total Time", "Avg / Regex", "Throughput");
+    printf("%-28s | %12s | %14s | %16s\n", "Operation", "Total Time", "Avg / Regex", "Throughput");
     printf("-----------------------------+--------------+----------------+------------------\n");
     printf("%-28s | %9.2f ms | %11.1f ns | %11.0f op/s\n",
            "libvlcregex (AST build+free)", t_vlc,
            (t_vlc * 1e6) / total_ops, total_ops / (t_vlc / 1000.0));
 
-#ifdef HAVE_PCRE2
-    /* 2. Benchmark PCRE2 compile */
-    t0 = now_ms();
-    for (int it = 0; it < iterations; it++) {
-        for (size_t i = 0; i < num_patterns; i++) {
-            int errcode;
-            PCRE2_SIZE erroffset;
-            pcre2_code *re = pcre2_compile((PCRE2_SPTR)patterns[i], lengths[i],
-                                           PCRE2_UTF | PCRE2_UCP, &errcode, &erroffset, NULL);
-            if (re)
-                pcre2_code_free(re);
-        }
-    }
-    double t_pcre2 = now_ms() - t0;
-    printf("%-28s | %9.2f ms | %11.1f ns | %11.0f op/s\n",
-           "PCRE2 (pcre2_compile)", t_pcre2,
-           (t_pcre2 * 1e6) / total_ops, total_ops / (t_pcre2 / 1000.0));
-
-    /* 3. Benchmark PCRE2 compile + JIT */
-    t0 = now_ms();
-    for (int it = 0; it < iterations; it++) {
-        for (size_t i = 0; i < num_patterns; i++) {
-            int errcode;
-            PCRE2_SIZE erroffset;
-            pcre2_code *re = pcre2_compile((PCRE2_SPTR)patterns[i], lengths[i],
-                                           PCRE2_UTF | PCRE2_UCP, &errcode, &erroffset, NULL);
-            if (re) {
-                pcre2_jit_compile(re, PCRE2_JIT_COMPLETE);
-                pcre2_code_free(re);
-            }
-        }
-    }
-    double t_jit = now_ms() - t0;
-    printf("%-28s | %9.2f ms | %11.1f ns | %11.0f op/s\n",
-           "PCRE2 + JIT compile", t_jit,
-           (t_jit * 1e6) / total_ops, total_ops / (t_jit / 1000.0));
-#else
-    printf("%-28s | %12s | %14s | %16s\n",
-           "PCRE2 (not installed)", "N/A", "N/A", "N/A");
-#endif
     printf("====================================================================================\n");
     printf("Verified parsed patterns: %zu / %.0f\n", parsed_ok, total_ops);
     return 0;

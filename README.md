@@ -10,12 +10,12 @@ Built with **Flex**, **Bison**, and **GNU Autotools / Libtool**, it compiles int
 * **Full UTF-8 & Unicode Support**: Native UTF-8 decoding, Unicode general categories, special PCRE2 properties (`\p{Any}`, `\p{Xan}`, `\p{Xps}`, `\p{Xsp}`, `\p{Xuc}`, `\p{Xwd}`, `\p{Lc}`), scripts, blocks (`\p{...}`, `\P{...}`, `\p{^...}`), and normalized codepoint representation (`\x{...}`, `\o{...}`, `\N{U+...}`).
 * **Binary-Safe Parsing**: Handles patterns with embedded NUL bytes (`\0`) via explicit length-based input (`vlcregex_parse(pattern, len, ...)`).
 * **Arena-Based Memory Management**: Fast allocation and single-call cleanup (`vlcregex_ast_free`), verified with Valgrind for zero memory leaks.
-* **Bytecode Compiler & Optimized VM**: Compiles AST nodes into compact bytecode with literal `memchr` prefix fast-skip, trailing required-character quick-reject (preventing quadratic backtracking on `.*x`), 256-bit start-byte bitmaps, character-class deduplication, zero-allocation backtrack frames, specialized repetition opcodes (`CHAR_PLUS`, `CLASS_PLUS`, `ANY_PLUS`, `*_STAR`, `*_REPEAT`), and native VM execution for possessive quantifiers (`*+`, `++`, `?+`, `{m,n}+`), atomic groups (`(?>...)`), fixed-length lookarounds (`(?=...)`, `(?!...)`, `(?<=...)`, `(?<!...)`), backreferences (`\1`, `\g{n}`, `\g{-n}`, `\k<name>`, `(?P=name)`, `\g{name}`), Unicode properties, scripts, and blocks (`\p{...}`, `\P{...}`, `\p{Latin}`, `\p{InCyrillic}`), full non-ASCII case folding (`(?i)`), and recursive subroutines (`(?R)`, `(?1)`, `(?-1)`, `(?Unicode properties (`\p{...}`, `\P{...}`), and full non-ASCII case folding (`(?i)`).name)`).
+* **Bytecode Compiler & Optimized VM**: Compiles AST nodes into compact bytecode with literal `memchr` prefix fast-skip, trailing required-character quick-reject (preventing quadratic backtracking on `.*x`), 256-bit start-byte bitmaps, character-class deduplication, zero-allocation backtrack frames, specialized repetition opcodes (`CHAR_PLUS`, `CLASS_PLUS`, `ANY_PLUS`, `*_STAR`, `*_REPEAT`), and native VM execution for possessive quantifiers (`*+`, `++`, `?+`, `{m,n}+`), atomic groups (`(?>...)`), fixed-length lookarounds (`(?=...)`, `(?!...)`, `(?<=...)`, `(?<!...)`), backreferences (`\1`, `\g{n}`, `\g{-n}`, `\k<name>`, `(?P=name)`, `\g{name}`), Unicode properties, scripts, and blocks (`\p{...}`, `\P{...}`, `\p{Latin}`, `\p{InCyrillic}`), full non-ASCII case folding (`(?i)`), and recursive subroutines (`(?R)`, `(?1)`, `(?-1)`, `(?&name)`).
 * **Structured Error Reporting**: Thread-safe, reentrant scanner and parser returning exact line/column spans and descriptive error messages without writing to `stderr`.
 
 ## PCRE2 Compatibility & Extensions
 
-Syntax alignment and benchmark comparisons target **PCRE2 10.42**.
+Syntax alignment targets **PCRE2 10.42**.
 
 * **Aligned PCRE2 Behavior**:
   * Accepts empty patterns, unclosed `\Q...\E` literal quoting to end-of-pattern, literal `{` when not forming a valid quantifier, `\C` single code units (outside `[...]`), quantifiable lookarounds, `\K` outside lookarounds, and octal fallback (`\10`–`\777`) when preceding capture groups are fewer.
@@ -25,6 +25,7 @@ Syntax alignment and benchmark comparisons target **PCRE2 10.42**.
   * `\<` and `\>`: GNU/ERE-style word-boundary start/end assertions outside `[...]`.
   * Ambiguous decimal escapes such as `\108` or `\1012` without enough preceding groups are rejected with a diagnostic suggesting `\g{N}` or `\o{...}`.
   * Variable-length lookbehinds (e.g. `(?<=a*)`) are accepted in the AST and left to the execution engine.
+  * Subjects are expected to be valid UTF-8 and are not validated up front. A byte sequence that is not valid UTF-8 (invalid, truncated, overlong, surrogate or above U+10FFFF) is never matched by `.`, by a character class or by a Unicode property; ASCII literals around it still match. `start_offset` must fall on a character boundary, otherwise `vlc_vm_exec` returns `VLC_MATCH_ERROR`. PCRE2 in UTF mode instead rejects the whole invalid subject with an error.
 
 ## Directory Structure
 

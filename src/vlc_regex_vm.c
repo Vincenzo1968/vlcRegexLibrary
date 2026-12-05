@@ -183,6 +183,7 @@ static int run_from_pos_ex(const vlc_bytecode_prog_t *prog,
                            size_t init_sp,
                            size_t *ovector,
                            size_t ovector_size,
+                           uint32_t exec_flags,
                            size_t *out_skip_to,
                            bool *out_commit_abort);
 
@@ -206,6 +207,7 @@ static int run_from_pos_ex(const vlc_bytecode_prog_t *prog,
                            size_t init_sp,
                            size_t *ovector,
                            size_t ovector_size,
+                           uint32_t exec_flags,
                            size_t *out_skip_to,
                            bool *out_commit_abort) {
     size_t stack_cap = 256;
@@ -702,6 +704,7 @@ static int run_from_pos_ex(const vlc_bytecode_prog_t *prog,
                 if (code == 1) goto backtrack;
                 if (code == 2) {
                     if (ovector_size > 1 && slots[1] == (size_t)-1) slots[1] = sp;
+                    if ((exec_flags & VLCREGEX_NOTEMPTY) && ovector_size >= 2 && slots[0] == slots[1]) goto backtrack;
                     if (ovector_size > 0) memcpy(ovector, slots, ovector_size * sizeof(size_t));
                     while (call_depth > 0) free(call_stack[--call_depth].saved_slots);
                     free_bt_stack(stack, stack_top);
@@ -716,6 +719,11 @@ static int run_from_pos_ex(const vlc_bytecode_prog_t *prog,
                 pc++; break;
             }
             case VLC_OP_MATCH:
+                /* VLCREGEX_NOTEMPTY: an empty match is a failure, so backtrack and try the
+                 * remaining alternatives (e.g. "(|a)" or "a*?" can still match "a"). */
+                if ((exec_flags & VLCREGEX_NOTEMPTY) && ovector_size >= 2 && slots[0] == slots[1]) {
+                    goto backtrack;
+                }
                 if (ovector_size > 0) {
                     memcpy(ovector, slots, ovector_size * sizeof(size_t));
                 }
@@ -922,13 +930,14 @@ static int vlc_vm_exec_internal(const vlc_bytecode_prog_t *prog,
 
     size_t pos = start_offset;
     while (pos <= subject_len) {
-        if (prog->has_literal_prefix && prog->literal_prefix_len > 0 && pos < subject_len) {
+        /* With VLCREGEX_ANCHORED the match must start exactly at start_offset: no skipping ahead. */
+        if (!(exec_flags & VLCREGEX_ANCHORED) && prog->has_literal_prefix && prog->literal_prefix_len > 0 && pos < subject_len) {
             const uint8_t *cand = find_next_candidate(prog, subject, subject_len, pos);
             pos = (size_t)(cand - subject);
             if (pos >= subject_len) {
                 break;
             }
-        } else if (prog->has_start_bitmap && pos < subject_len) {
+        } else if (!(exec_flags & VLCREGEX_ANCHORED) && prog->has_start_bitmap && pos < subject_len) {
             const uint8_t *bm = prog->start_bitmap;
             while (pos < subject_len && !(bm[subject[pos] >> 3] & (uint8_t)(1u << (subject[pos] & 7u)))) pos++;
             if (pos >= subject_len) break;
@@ -941,7 +950,7 @@ static int vlc_vm_exec_internal(const vlc_bytecode_prog_t *prog,
         size_t use_ov_sz = ((exec_flags & VLCREGEX_NOTEMPTY) && ovector_size < 2) ? 2 : ovector_size;
         size_t skip_to = (size_t)-1;
         bool commit_abort = false;
-        int rc = run_from_pos_ex(prog, subject, subject_len, pos, use_ov, use_ov_sz, &skip_to, &commit_abort);
+        int rc = run_from_pos_ex(prog, subject, subject_len, pos, use_ov, use_ov_sz, exec_flags, &skip_to, &commit_abort);
         if (rc == VLC_MATCH_OK && (exec_flags & VLCREGEX_NOTEMPTY) && use_ov[0] == use_ov[1]) {
             rc = VLC_MATCH_NOMATCH;
         }
@@ -949,6 +958,7 @@ static int vlc_vm_exec_internal(const vlc_bytecode_prog_t *prog,
             return rc;
         }
         if (exec_flags & VLCREGEX_ANCHORED) return VLC_MATCH_NOMATCH;
+        if (prog->starts_bos) return VLC_MATCH_NOMATCH; /* ^ / \A cannot succeed at any later offset */
         if (commit_abort) return VLC_MATCH_NOMATCH;
         if (skip_to != (size_t)-1 && skip_to > pos) { pos = skip_to; continue; }
         pos++;
@@ -1017,7 +1027,7 @@ int vlcregex_find_all(const vlcregex_t *re, const char *subject, size_t subject_
         if (cb && cb(ov, ov_sz, user_data) != 0) break;
         if (exec_flags & VLCREGEX_ANCHORED) break;
         pos = ov[1];
-        cur_flags = (ov[1] > ov[0]) ? exec_flags : (exec_flags | VLCREGEX_NOTEMPTY);
+        cur_flags = (ov[1] > ov[0]) ? exec_flags : (exec_flags | VLCREGEX_NOTEMPTY | VLCREGEX_ANCHORED);
     }
     if (ov_heap) free(ov);
     return count;
@@ -1096,7 +1106,7 @@ char *vlcregex_replace(const vlcregex_t *re, const char *subject, size_t subject
         }
         last_emit = ov[1];
         if (!replace_all || (exec_flags & VLCREGEX_ANCHORED)) break;
-        pos = ov[1]; cur_flags = (ov[1] > ov[0]) ? exec_flags : (exec_flags | VLCREGEX_NOTEMPTY);
+        pos = ov[1]; cur_flags = (ov[1] > ov[0]) ? exec_flags : (exec_flags | VLCREGEX_NOTEMPTY | VLCREGEX_ANCHORED);
     }
     if (!buf_append(&res, &rlen, &rcap, subject + last_emit, subject_len - last_emit)) { free(res); if (ov_heap) free(ov); return NULL; }
     if (!res && !(res = malloc(1))) { if (ov_heap) free(ov); return NULL; }

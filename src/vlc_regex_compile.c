@@ -922,6 +922,7 @@ vlc_bytecode_prog_t *vlc_regex_compile_ast_flags(AstArena *arena, const nodeType
         prog->has_start_bitmap = false;
     }
     if (ast_has_verb(ast_root)) { prog->is_pure_literal = false; prog->has_literal_prefix = false; prog->literal_prefix_len = 0; }
+    prog->starts_bos = (prog->code_len > 1 && prog->code[1].op == VLC_OP_ANCHOR_BOS);
     uint8_t rb = 0; if (!prog->has_ci && !ast_has_verb(ast_root) && extract_required_char(ast_root, &rb)) { prog->required_char = rb; prog->has_required_char = true; }
     return prog->compile_error ? NULL : prog;
 }
