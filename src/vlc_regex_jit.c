@@ -111,6 +111,14 @@ vlc_jit_prog_t *vlc_jit_compile(const vlc_bytecode_prog_t *prog) {
     emit_b(&b, 0x0F); emit_b(&b, 0x87); size_t j_has_bt = b.len; emit_u32(&b, 0);
     emit_b(&b, 0x48); emit_b(&b, 0x83); emit_b(&b, 0x7C); emit_b(&b, 0x24); emit_b(&b, 0x10); emit_b(&b, 0x00);
     emit_b(&b, 0x74); size_t j_nosm = b.len; emit_b(&b, 0);
+    /* Restart one byte after the START of the failed attempt (slot 0), not after the
+     * position where it died: the attempt may have consumed input (e.g. \w\d on "aa1"). */
+    emit_b(&b, 0x49); emit_b(&b, 0x8B); emit_b(&b, 0x1E); /* mov rbx, [r14] */
+    /* A failed attempt may have left captures set (nothing was left to restore them):
+     * start the next attempt with all captures unset, as the VM does per start position. */
+    for (size_t s = 1; s < nslots; s++) {
+        emit_b(&b, 0x49); emit_b(&b, 0xC7); emit_b(&b, 0x86); emit_u32(&b, (uint32_t)(s * 8)); emit_u32(&b, 0xFFFFFFFFu); /* mov qword [r14+s*8], -1 */
+    }
     emit_b(&b, 0x48); emit_b(&b, 0xFF); emit_b(&b, 0xC3);
     size_t j_eos_sm = 0, j_hit_sm = 0;
     if (jp->use_bm) {
@@ -496,7 +504,10 @@ int vlc_jit_exec(const vlc_jit_prog_t *jit, const vlc_bytecode_prog_t *prog,
             memset(slots, 0xFF, nslots * sizeof(size_t));
             slots[0] = pos;
         }
-        size_t jit_sm = (search_mode && (!prog || (!prog->has_fixed_off && !prog->has_required_char))) ? 1 : 0;
+        /* With a leading X+ the C loop below skips the whole run after a failed attempt (every later
+     * start inside the run reaches the same continuation positions); the in-JIT search would
+     * retry each start of the run, which is quadratic in the run length. */
+    size_t jit_sm = (search_mode && !lead_tab && (!prog || (!prog->has_fixed_off && !prog->has_required_char))) ? 1 : 0;
         int64_t rc = fn(subject, subject_len, pos, slots, bt_stack, bt_stack + 256, jit_sm);
         if (rc == -2) return -2;
         if (rc >= 0) {

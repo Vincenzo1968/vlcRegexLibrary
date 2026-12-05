@@ -168,6 +168,41 @@ int main(void)
         assert(vlcregex_exec_opts(re_bc, "abx", 3, 0, VLCREGEX_ANCHORED, ov, 8) == VLC_MATCH_NOMATCH);
         vlcregex_free(re_bc);
     }
+    {
+        /* Regression: JIT search loop and literal-suffix fast path */
+        RegexError err; size_t ov[8];
+        struct { const char *pat; const char *subj; int ok; size_t s, e; } cases[] = {
+            { "foo|bar|baz", "foo",       1, 0, 3 },   /* last branch is not a required suffix */
+            { "foo|bar|baz", "barxfoo",   1, 0, 3 },
+            { "foo|bar",     "foo",       1, 0, 3 },
+            { "a(?:b|c)de",  "xacde",     1, 1, 5 },
+            { "\\w\\d",       "aa1",       1, 1, 3 },   /* restart at start+1, not where the attempt died */
+            { "[ab][cd]",    "aacd",      1, 1, 3 },
+            { "\\D$",         "xa",        1, 1, 2 },
+            { "b|\\D$",       "xa",        1, 1, 2 },
+            { "a\\d",         "aa1",       1, 1, 3 },
+            { "\\w\\d",       "aaa",       0, 0, 0 },
+        };
+        for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+            vlcregex_t *r = vlcregex_compile(cases[i].pat, strlen(cases[i].pat), &err);
+            assert(r != NULL);
+            int rc = vlcregex_exec(r, cases[i].subj, strlen(cases[i].subj), 0, ov, 8);
+            assert((rc == VLC_MATCH_OK) == (cases[i].ok != 0));
+            if (cases[i].ok) assert(ov[0] == cases[i].s && ov[1] == cases[i].e);
+            vlcregex_free(r);
+        }
+        /* captures of a failed attempt must not leak into the next start position */
+        vlcregex_t *r = vlcregex_compile("a(?:d|(b)c)", 11, &err);
+        assert(r != NULL);
+        assert(vlcregex_exec(r, "abxad", 5, 0, ov, 8) == VLC_MATCH_OK);
+        assert(ov[0] == 3 && ov[1] == 5 && ov[2] == (size_t)-1 && ov[3] == (size_t)-1);
+        vlcregex_free(r);
+        r = vlcregex_compile("(?<n>b?\\z[ab]*?)|([^a]?(?:\\z)){1,3}a+?", 41, &err);
+        assert(r != NULL);
+        assert(vlcregex_exec(r, "c", 1, 0, ov, 8) == VLC_MATCH_OK);
+        assert(ov[0] == 1 && ov[1] == 1 && ov[4] == (size_t)-1);
+        vlcregex_free(r);
+    }
     printf("test_libvlcregex OK\n");
     return 0;
 }

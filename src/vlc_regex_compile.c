@@ -1098,12 +1098,22 @@ vlc_bytecode_prog_t *vlc_regex_compile_ast_flags(AstArena *arena, const nodeType
     uint8_t rb = 0; if (!prog->has_ci && !ast_has_verb(ast_root) && extract_required_char(ast_root, &rb)) { prog->required_char = rb; prog->has_required_char = true; }
     if (!prog->has_ci && !ast_has_verb(ast_root) && prog->code_len >= 2) {
         uint8_t tmp[32]; uint8_t n = 0;
+        size_t first = prog->code_len;   /* index of the first instruction of the trailing literal run */
         for (size_t i = prog->code_len - 1; i > 0 && n < 32; i--) {
             vlc_op_t op = prog->code[i].op;
             if (op == VLC_OP_MATCH || op == VLC_OP_SAVE || op == VLC_OP_RETURN || op == VLC_OP_NOP) continue;
-            if (op == VLC_OP_CHAR && !(prog->code[i].flags & 1)) { tmp[n++] = prog->code[i].ch; continue; }
+            if (op == VLC_OP_CHAR && !(prog->code[i].flags & 1)) { tmp[n++] = prog->code[i].ch; first = i; continue; }
             break;
         }
+        /* The run is a required suffix only if every path to MATCH goes through all of
+         * it: no jump may land inside it or past it (e.g. foo|bar|baz must not require "baz"). */
+        bool has_call = false;
+        for (size_t i = 0; i < prog->code_len; i++) {
+            if (prog->code[i].op == VLC_OP_CALL) has_call = true;
+            int32_t t = prog->code[i].target;
+            if (n >= 2 && t >= 0 && (size_t)t > first) n = 0;
+        }
+        if (has_call) n = 0;
         if (n >= 2) {
             prog->literal_suffix_len = n;
             for (uint8_t k = 0; k < n; k++) prog->literal_suffix[k] = tmp[n - 1 - k];
