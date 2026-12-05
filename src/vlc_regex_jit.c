@@ -41,7 +41,7 @@ static void patch_rel32(jit_buf_t *b, size_t disp_off, size_t target_off) {
 static bool jit_supported(const vlc_bytecode_prog_t *prog) {
     if (!prog || prog->needs_ast_fallback || prog->code_len == 0 || prog->capture_count > 7) return false;
     for (size_t i = 0; i < prog->classes_len; i++) {
-        if (prog->classes[i].nranges > 0 || prog->classes[i].nuprops > 0) return false;
+        if (prog->classes[i].nuprops > 0) return false;
     }
     for (size_t i = 0; i < prog->code_len; i++) {
         vlc_op_t op = prog->code[i].op;
