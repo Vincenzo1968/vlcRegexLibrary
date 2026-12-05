@@ -137,6 +137,9 @@ typedef struct {
     bool has_ci;             /* any instruction has flags & 1 (post-pass) */
     uint8_t required_char;
     bool has_required_char;
+    uint8_t fixed_off_char;
+    uint8_t fixed_off_pos;
+    bool has_fixed_off;
 
     uint32_t capture_count;
     uint32_t mark_count;

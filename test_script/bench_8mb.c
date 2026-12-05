@@ -39,8 +39,8 @@ int main(void) {
         "(?i)error"
     };
     size_t np = sizeof(pats) / sizeof(pats[0]);
-    printf("%-32s | %8s | %8s | %8s | %8s\n", "Pattern", "Matches", "vlc(ms)", "PCRE2", "PCRE2-JIT");
-    printf("---------------------------------+----------+----------+----------+----------\n");
+    printf("%-48s | %8s | %8s | %8s | %8s\n", "Pattern", "Matches", "vlc(ms)", "PCRE2", "PCRE2-JIT");
+    printf("-------------------------------------------------+----------+----------+----------+----------\n");
 
     for (size_t i = 0; i < np; i++) {
         RegexError err;
@@ -72,7 +72,7 @@ int main(void) {
         double tjit = now_ms() - t0;
         pcre2_match_data_free(md); pcre2_code_free(pre);
 
-        printf("%-32s | %8zu | %8.2f | %8.2f | %8.2f %s\n",
+        printf("%-48s | %8zu | %8.2f | %8.2f | %8.2f %s\n",
                pats[i], vcnt, tvlc, tpcre, tjit, (vcnt == pcnt) ? "" : "MISMATCH!");
     }
     free(buf);

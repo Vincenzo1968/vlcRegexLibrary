@@ -56,6 +56,7 @@ static bool jit_supported(const vlc_bytecode_prog_t *prog) {
             case VLC_OP_ANCHOR_BOL: case VLC_OP_ANCHOR_EOL:
             case VLC_OP_WORD_BOUNDARY: case VLC_OP_MATCH:
                 break;
+
             default:
                 return false;
         }
@@ -330,6 +331,22 @@ vlc_jit_prog_t *vlc_jit_compile(const vlc_bytecode_prog_t *prog) {
                 emit_b(&b, 0x0F); emit_b(&b, 0x85); fixups[nfix++] = (fixup_t){b.len, (size_t)-1}; emit_u32(&b, 0);
                 break;
             }
+            case VLC_OP_UPROP: {
+                int pid = (int)(int32_t)in->slot;
+                uint8_t lo = (pid == UPROP_Uppercase_Letter) ? 'A' : (pid == UPROP_Lowercase_Letter) ? 'a' : '0';
+                uint8_t hi = (pid == UPROP_Uppercase_Letter) ? 'Z' : (pid == UPROP_Lowercase_Letter) ? 'z' : '9';
+                emit_b(&b, 0x4C); emit_b(&b, 0x39); emit_b(&b, 0xEB); /* cmp rbx, r13 */
+                emit_b(&b, 0x0F); emit_b(&b, 0x83); fixups[nfix++] = (fixup_t){b.len, (size_t)-1}; emit_u32(&b, 0);
+                emit_b(&b, 0x41); emit_b(&b, 0x0F); emit_b(&b, 0xB6); emit_b(&b, 0x04); emit_b(&b, 0x1C);
+                emit_b(&b, 0x3C); emit_b(&b, 0x80);
+                emit_b(&b, 0x0F); emit_b(&b, 0x83); fixups[nfix++] = (fixup_t){b.len, (size_t)-2}; emit_u32(&b, 0);
+                emit_b(&b, 0x3C); emit_b(&b, lo);
+                emit_b(&b, 0x0F); emit_b(&b, 0x82); fixups[nfix++] = (fixup_t){b.len, (size_t)-1}; emit_u32(&b, 0);
+                emit_b(&b, 0x3C); emit_b(&b, hi);
+                emit_b(&b, 0x0F); emit_b(&b, 0x87); fixups[nfix++] = (fixup_t){b.len, (size_t)-1}; emit_u32(&b, 0);
+                emit_b(&b, 0x48); emit_b(&b, 0xFF); emit_b(&b, 0xC3);
+                break;
+            }
             default: b.oom = true; break;
         }
     }
@@ -357,7 +374,13 @@ int vlc_jit_exec(const vlc_jit_prog_t *jit, const vlc_bytecode_prog_t *prog,
     size_t nslots = (ovector_size < 16) ? ovector_size : 16;
 
     while (pos <= subject_len) {
-        if (search_mode && jit->use_bm && pos < subject_len) {
+        if (search_mode && prog && prog->has_fixed_off) {
+            size_t foff = prog->fixed_off_pos;
+            if (pos + foff >= subject_len) return VLC_MATCH_NOMATCH;
+            const uint8_t *hit = memchr(subject + pos + foff, (int)prog->fixed_off_char, subject_len - (pos + foff));
+            if (!hit) return VLC_MATCH_NOMATCH;
+            pos = (size_t)(hit - subject) - foff;
+        } else if (search_mode && jit->use_bm && pos < subject_len) {
             const uint8_t *bm = jit->bm_tab;
             while (pos < subject_len && !bm[subject[pos]]) pos++;
             if (pos >= subject_len) return VLC_MATCH_NOMATCH;

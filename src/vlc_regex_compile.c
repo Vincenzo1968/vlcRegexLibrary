@@ -321,6 +321,12 @@ static bool compute_start_bits_ci(const nodeType *node, uint8_t bits[32], bool *
                     }
                 }
                 return true;
+            case AST_UNICODE_PROP: {
+                int pid = node->u.con.value.iVal;
+                for (uint32_t ch = 0; ch < 0x80u; ch++) if (unicode_prop_match(pid, ch)) set_bit(bits, (uint8_t)ch);
+                for (int b2 = 0xC2; b2 <= 0xF4; b2++) set_bit(bits, (uint8_t)b2);
+                return true;
+            }
             default: return false;
         }
     }
@@ -470,7 +476,17 @@ static bool extract_required_char(const nodeType *n, uint8_t *b) {
     if (n->type1 == AST_CONCATENATION && n->u.opr.nops == 2) {
         if (n->u.opr.op[0] && n->u.opr.op[0]->type == typeCon && n->u.opr.op[0]->type1 == AST_BACKTRACK_VERB)
             return extract_required_char(n->u.opr.op[0], b);
-        return extract_required_char(n->u.opr.op[1], b) || (node_nullable(n->u.opr.op[1]) && extract_required_char(n->u.opr.op[0], b));
+        uint8_t b0 = 0, b1 = 0;
+        bool h1 = extract_required_char(n->u.opr.op[1], &b1);
+        bool h0 = extract_required_char(n->u.opr.op[0], &b0);
+        if (h0 && h1) {
+            bool r0 = (b0 == '@' || b0 == ':' || b0 == '/' || b0 == '-' || b0 == '_' || b0 == '.');
+            *b = r0 ? b0 : b1;
+            return true;
+        }
+        if (h1) { *b = b1; return true; }
+        if (h0 && node_nullable(n->u.opr.op[1])) { *b = b0; return true; }
+        return false;
     }
     if (n->type1 == AST_GROUP || n->type1 == AST_NAMED_GROUP || n->type1 == AST_NONCAP_GROUP || n->type1 == AST_ATOMIC_GROUP)
         return n->u.opr.nops >= 1 && extract_required_char(n->u.opr.op[n->u.opr.nops - 1], b);
@@ -987,6 +1003,22 @@ vlc_bytecode_prog_t *vlc_regex_compile_ast_flags(AstArena *arena, const nodeType
     }
     if (ast_has_verb(ast_root)) { prog->is_pure_literal = false; prog->has_literal_prefix = false; prog->literal_prefix_len = 0; }
     prog->starts_bos = (prog->code_len > 1 && prog->code[1].op == VLC_OP_ANCHOR_BOS);
+    {
+        size_t off = 0;
+        for (size_t i = 1; i < prog->code_len; i++) {
+            const vlc_insn_t *in = &prog->code[i];
+            if (in->op == VLC_OP_SAVE) continue;
+            if (in->op == VLC_OP_CHAR && !(in->flags & 1) && off > 0 && off < 32) {
+                prog->fixed_off_char = in->ch; prog->fixed_off_pos = (uint8_t)off; prog->has_fixed_off = true; break;
+            }
+            if (in->op == VLC_OP_CLASS || in->op == VLC_OP_CHAR) { off++; continue; }
+            if (in->op == VLC_OP_CLASS_REPEAT || in->op == VLC_OP_CHAR_REPEAT) {
+                uint32_t lo = in->slot >> 16, hi = in->slot & 0xFFFFu;
+                if (lo == hi) { off += lo; continue; }
+            }
+            break;
+        }
+    }
     {
         bool safe = true; size_t idx = 1;
         while (idx < prog->code_len && prog->code[idx].op == VLC_OP_SAVE) idx++;
