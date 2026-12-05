@@ -28,6 +28,16 @@
 #include "vlc_regex_compile.h"
 #include "vlc_regex_parser.h"
 
+/* --- Compile and execution option flags --- */
+typedef enum {
+    VLCREGEX_NONE      = 0,
+    VLCREGEX_CASELESS  = 1u << 0, /* case-insensitive matching ((?i)) */
+    VLCREGEX_MULTILINE = 1u << 1, /* ^ and $ match around newlines ((?m)) */
+    VLCREGEX_DOTALL    = 1u << 2, /* . matches newlines too ((?s)) */
+    VLCREGEX_ANCHORED  = 1u << 3, /* match only at start_offset */
+    VLCREGEX_NOTEMPTY  = 1u << 4  /* reject zero-length matches */
+} vlcregex_flags_t;
+
 /* --- High-level simplified API wrapper --- */
 typedef struct vlcregex vlcregex_t;
 
@@ -35,12 +45,46 @@ vlcregex_t *vlcregex_compile(const char *pattern,
                              size_t pattern_len,
                              RegexError *out_err);
 
+vlcregex_t *vlcregex_compile_opts(const char *pattern,
+                                  size_t pattern_len,
+                                  uint32_t compile_flags,
+                                  RegexError *out_err);
+
 int vlcregex_exec(const vlcregex_t *re,
                   const char *subject,
                   size_t subject_len,
                   size_t start_offset,
                   size_t *ovector,
                   size_t ovector_size);
+
+int vlcregex_exec_opts(const vlcregex_t *re,
+                       const char *subject,
+                       size_t subject_len,
+                       size_t start_offset,
+                       uint32_t exec_flags,
+                       size_t *ovector,
+                       size_t ovector_size);
+
+typedef int (*vlcregex_match_cb)(const size_t *ovector,
+                                 size_t ovector_size,
+                                 void *user_data);
+
+int vlcregex_find_all(const vlcregex_t *re,
+                      const char *subject,
+                      size_t subject_len,
+                      size_t start_offset,
+                      uint32_t exec_flags,
+                      vlcregex_match_cb cb,
+                      void *user_data);
+
+char *vlcregex_replace(const vlcregex_t *re,
+                       const char *subject,
+                       size_t subject_len,
+                       const char *replacement,
+                       size_t replacement_len,
+                       uint32_t exec_flags,
+                       bool replace_all,
+                       size_t *out_len);
 
 int vlcregex_capture_count(const vlcregex_t *re);
 
@@ -67,6 +111,14 @@ int vlc_vm_exec(const vlc_bytecode_prog_t *prog,
                 size_t start_offset,
                 size_t *ovector,
                 size_t ovector_size);
+
+int vlc_vm_exec_opts(const vlc_bytecode_prog_t *prog,
+                     const uint8_t *subject,
+                     size_t subject_len,
+                     size_t start_offset,
+                     uint32_t exec_flags,
+                     size_t *ovector,
+                     size_t ovector_size);
 
 #ifdef __cplusplus
 }

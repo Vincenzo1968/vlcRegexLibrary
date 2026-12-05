@@ -6747,9 +6747,9 @@ int unicode_script_id(const char *name) {
     return p ? (1000 + (int)(p - UNICODE_SCRIPTS)) : -1;
 }
 
-bool unicode_prop_match(int prop_id, uint32_t cp) {
+static bool unicode_prop_match_uncached(int prop_id, uint32_t cp) {
     if (cp > 0x10FFFFu || (cp >= 0xD800u && cp <= 0xDFFFu)) return false;
-    if (prop_id < 0) return !unicode_prop_match(-prop_id, cp);
+    if (prop_id < 0) return !unicode_prop_match_uncached(-prop_id, cp);
     if (prop_id >= 1000) {
         uint8_t target_sc = (uint8_t)(prop_id - 1000);
         size_t lo = 0, hi = sizeof(USCS_SCRIPT) / sizeof(USCS_SCRIPT[0]);
@@ -6810,3 +6810,51 @@ bool unicode_prop_match(int prop_id, uint32_t cp) {
     }
 }
 
+
+#define UPROP_CACHE_SLOTS 8
+#define UPROP_CACHE_PAGES 4352u
+typedef struct { int prop_id; uint64_t *pages[UPROP_CACHE_PAGES]; } uprop_cache_slot_t;
+static uprop_cache_slot_t uprop_cache[UPROP_CACHE_SLOTS];
+static uint32_t uprop_cache_rr = 0;
+static bool uprop_atexit_registered = false;
+
+static void uprop_cache_cleanup(void) {
+    for (int i = 0; i < UPROP_CACHE_SLOTS; i++) {
+        for (uint32_t p = 0; p < UPROP_CACHE_PAGES; p++) {
+            free(uprop_cache[i].pages[p]);
+            uprop_cache[i].pages[p] = NULL;
+        }
+        uprop_cache[i].prop_id = 0;
+    }
+}
+
+bool unicode_prop_match(int prop_id, uint32_t cp) {
+    if (cp > 0x10FFFFu || (cp >= 0xD800u && cp <= 0xDFFFu)) return false;
+    if (prop_id < 0) return !unicode_prop_match(-prop_id, cp);
+    if (prop_id == 0) return false;
+    int slot = -1;
+    for (int i = 0; i < UPROP_CACHE_SLOTS; i++) {
+        if (uprop_cache[i].prop_id == prop_id) { slot = i; break; }
+    }
+    if (slot == -1) {
+        slot = (int)(uprop_cache_rr++ % UPROP_CACHE_SLOTS);
+        for (uint32_t p = 0; p < UPROP_CACHE_PAGES; p++) {
+            free(uprop_cache[slot].pages[p]);
+            uprop_cache[slot].pages[p] = NULL;
+        }
+        uprop_cache[slot].prop_id = prop_id;
+    }
+    uint32_t page_idx = cp >> 8;
+    uint64_t *pg = uprop_cache[slot].pages[page_idx];
+    if (!pg) {
+        pg = calloc(4, sizeof(uint64_t));
+        if (!pg) return unicode_prop_match_uncached(prop_id, cp);
+        if (!uprop_atexit_registered) { atexit(uprop_cache_cleanup); uprop_atexit_registered = true; }
+        uint32_t base = page_idx << 8;
+        for (uint32_t off = 0; off < 256u; off++) {
+            if (unicode_prop_match_uncached(prop_id, base + off)) pg[off >> 6] |= (1ULL << (off & 63u));
+        }
+        uprop_cache[slot].pages[page_idx] = pg;
+    }
+    return ((pg[(cp >> 6) & 3u] >> (cp & 63u)) & 1u) != 0;
+}

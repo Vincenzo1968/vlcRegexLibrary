@@ -2,6 +2,8 @@
 #include <stdio.h>
 #include <string.h>
 #include "vlc_regex_parser.h"
+#include "vlc_regex_vm.h"
+#include <stdlib.h>
 
 int main(void)
 {
@@ -113,6 +115,31 @@ int main(void)
     assert(vlcregex_parse("\\10(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)", 33, &res, &err) == 1);
     vlcregex_ast_free(&res);
 
+    /* 12. High-level opts, find_all, and replace APIs */
+    {
+        size_t ov[8];
+        vlcregex_t *re_ci = vlcregex_compile_opts("^hello.world$", 13, VLCREGEX_CASELESS | VLCREGEX_MULTILINE | VLCREGEX_DOTALL, &err);
+        assert(re_ci != NULL);
+        assert(vlcregex_exec(re_ci, "abc\nHELLO\nWORLD\ndef", 19, 0, ov, 8) == VLC_MATCH_OK);
+        assert(ov[0] == 4 && ov[1] == 15);
+        assert(vlcregex_exec_opts(re_ci, "abc\nHELLO\nWORLD\ndef", 19, 0, VLCREGEX_ANCHORED, ov, 8) == VLC_MATCH_NOMATCH);
+        vlcregex_free(re_ci);
+
+        vlcregex_t *re_emp = vlcregex_compile("a*", 2, &err);
+        assert(re_emp != NULL);
+        assert(vlcregex_exec_opts(re_emp, "baa", 3, 0, VLCREGEX_NOTEMPTY, ov, 8) == VLC_MATCH_OK);
+        assert(ov[0] == 1 && ov[1] == 3);
+        vlcregex_free(re_emp);
+
+        vlcregex_t *re_w = vlcregex_compile("(?<k>[a-z]+)=(\\d+)", 18, &err);
+        assert(re_w != NULL);
+        assert(vlcregex_find_all(re_w, "a=1, b=22, c=333", 16, 0, 0, NULL, NULL) == 3);
+        size_t out_len = 0;
+        char *rep = vlcregex_replace(re_w, "a=1, b=22", 9, "$<k>:$2($$)", 11, 0, true, &out_len);
+        assert(rep != NULL && out_len == 15 && strcmp(rep, "a:1($), b:22($)") == 0);
+        free(rep);
+        vlcregex_free(re_w);
+    }
     printf("test_libvlcregex OK\n");
     return 0;
 }

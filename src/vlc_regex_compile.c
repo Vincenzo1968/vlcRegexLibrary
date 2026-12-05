@@ -891,11 +891,19 @@ vlc_bytecode_prog_t *vlc_regex_compile_ast(AstArena *arena, const nodeType *ast_
 
 vlc_bytecode_prog_t *vlc_regex_compile_ast_ex(AstArena *arena, const nodeType *ast_root, uint32_t capture_count,
                                               const RegexNamedGroup *named_groups, int named_group_count) {
+    return vlc_regex_compile_ast_flags(arena, ast_root, capture_count, named_groups, named_group_count, 0);
+}
+
+vlc_bytecode_prog_t *vlc_regex_compile_ast_flags(AstArena *arena, const nodeType *ast_root, uint32_t capture_count,
+                                                 const RegexNamedGroup *named_groups, int named_group_count, uint32_t initial_flags) {
     if (!arena || !ast_root) return NULL;
     vlc_bytecode_prog_t *prog = arenaAlloc(arena, sizeof(vlc_bytecode_prog_t));
     if (!prog) return NULL;
-    memset(prog, 0, sizeof(*prog)); prog->arena = arena; prog->ast_root = ast_root; prog->capture_count = capture_count; prog->named_groups = named_groups; prog->named_group_count = named_group_count;
+    memset(prog, 0, sizeof(*prog)); prog->arena = arena; prog->ast_root = ast_root; prog->capture_count = capture_count; prog->named_groups = named_groups; prog->named_group_count = named_group_count; prog->initial_flags = initial_flags;
     analyze_prefix(prog, ast_root);
+    if (prog->initial_flags & 1u) prog->case_insensitive = true;
+    if (prog->initial_flags & 2u) prog->flags_sm |= 2u;
+    if (prog->initial_flags & 4u) prog->flags_sm |= 1u;
     prog->group_entry = prog_alloc(prog, ((size_t)capture_count + 1u) * sizeof(int32_t));
     if (!prog->group_entry) return NULL;
     for (uint32_t i = 0; i <= capture_count; i++) prog->group_entry[i] = -1;
