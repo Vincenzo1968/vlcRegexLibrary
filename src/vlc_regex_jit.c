@@ -374,15 +374,27 @@ vlc_jit_prog_t *vlc_jit_compile(const vlc_bytecode_prog_t *prog) {
     jp->code = mem; jp->map_size = map_sz; jp->fn = (void *)mem;
     return jp;
 }
+static _Thread_local vlc_jit_bt_t tl_jit_bt_stack[256];
+
 int vlc_jit_exec(const vlc_jit_prog_t *jit, const vlc_bytecode_prog_t *prog,
                  const uint8_t *subject, size_t subject_len, size_t init_sp,
                  bool search_mode, size_t *ovector, size_t ovector_size) {
     if (!jit || !jit->fn) return -2;
     size_t slots[16];
-    vlc_jit_bt_t bt_stack[256];
+    vlc_jit_bt_t *bt_stack = tl_jit_bt_stack;
     vlc_jit_entry_t fn; memcpy(&fn, &jit->fn, sizeof(fn));
     size_t pos = init_sp;
-    size_t nslots = (ovector_size < 16) ? ovector_size : 16;
+    size_t used_slots = prog ? (2 * ((size_t)prog->capture_count + 1)) : 16;
+    if (used_slots > 16) used_slots = 16;
+    size_t nslots = (ovector_size < used_slots) ? ovector_size : used_slots;
+    size_t req_pos = (size_t)-1;
+    const uint8_t *lead_tab = NULL;
+    if (prog && prog->has_lead_plus_skip) {
+        size_t idx = 1; while (idx < prog->code_len && (prog->code[idx].op == VLC_OP_SAVE || prog->code[idx].op == VLC_OP_WORD_BOUNDARY)) idx++;
+        const vlc_insn_t *lin = &prog->code[idx];
+        if (lin->op == VLC_OP_CLASS_PLUS && lin->class_id < prog->classes_len)
+            lead_tab = (lin->flags & 1) ? prog->classes[lin->class_id].ci_tab : prog->classes[lin->class_id].tab;
+    }
 
     while (pos <= subject_len) {
         if (search_mode && prog && prog->has_fixed_off) {
@@ -391,6 +403,22 @@ int vlc_jit_exec(const vlc_jit_prog_t *jit, const vlc_bytecode_prog_t *prog,
             const uint8_t *hit = memchr(subject + pos + foff, (int)prog->fixed_off_char, subject_len - (pos + foff));
             if (!hit) return VLC_MATCH_NOMATCH;
             pos = (size_t)(hit - subject) - foff;
+        } else if (search_mode && prog && prog->has_required_char) {
+            if (req_pos == (size_t)-1 || req_pos < pos) {
+                if (pos >= subject_len) return VLC_MATCH_NOMATCH;
+                const uint8_t *hit = memchr(subject + pos, (int)prog->required_char, subject_len - pos);
+                if (!hit) return VLC_MATCH_NOMATCH;
+                req_pos = (size_t)(hit - subject);
+                if (lead_tab && req_pos > pos) {
+                    size_t back = req_pos;
+                    while (back > pos && lead_tab[subject[back - 1]] == 1) back--;
+                    pos = back;
+                }
+            }
+            if (jit->use_bm && pos < req_pos) {
+                const uint8_t *bm = jit->bm_tab;
+                while (pos < req_pos && !bm[subject[pos]]) pos++;
+            }
         } else if (search_mode && jit->use_bm && pos < subject_len) {
             const uint8_t *bm = jit->bm_tab;
             while (pos < subject_len && !bm[subject[pos]]) pos++;
@@ -407,15 +435,10 @@ int vlc_jit_exec(const vlc_jit_prog_t *jit, const vlc_bytecode_prog_t *prog,
             return VLC_MATCH_OK;
         }
         if (!search_mode) return VLC_MATCH_NOMATCH;
-        if (prog && prog->has_lead_plus_skip && pos < subject_len) {
-            size_t idx = 1; while (idx < prog->code_len && prog->code[idx].op == VLC_OP_SAVE) idx++;
-            const vlc_insn_t *lin = &prog->code[idx];
-            if (lin->op == VLC_OP_CLASS_PLUS && lin->class_id < prog->classes_len) {
-                const uint8_t *tab = (lin->flags & 1) ? prog->classes[lin->class_id].ci_tab : prog->classes[lin->class_id].tab;
-                size_t adv = pos;
-                while (adv < subject_len && tab[subject[adv]] == 1) adv++;
-                if (adv > pos + 1) { pos = adv; continue; }
-            }
+        if (lead_tab && pos < subject_len) {
+            size_t adv = pos;
+            while (adv < subject_len && lead_tab[subject[adv]] == 1) adv++;
+            if (adv > pos + 1) { pos = adv; continue; }
         }
         pos++;
     }

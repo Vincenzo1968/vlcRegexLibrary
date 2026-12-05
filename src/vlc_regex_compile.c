@@ -1087,9 +1087,11 @@ vlc_bytecode_prog_t *vlc_regex_compile_ast_flags(AstArena *arena, const nodeType
         while (idx < prog->code_len && prog->code[idx].op == VLC_OP_SAVE) idx++;
         for (size_t i = 0; i < prog->code_len; i++) {
             vlc_op_t op = prog->code[i].op;
-            if (op == VLC_OP_BACKREF || op == VLC_OP_NAMED_BACKREF || op == VLC_OP_LOOKBEHIND || op == VLC_OP_CALL || op == VLC_OP_WORD_BOUNDARY) { safe = false; break; }
+            if (op == VLC_OP_BACKREF || op == VLC_OP_NAMED_BACKREF || op == VLC_OP_LOOKBEHIND || op == VLC_OP_CALL) { safe = false; break; }
         }
-        if (safe && idx < prog->code_len && (prog->code[idx].op == VLC_OP_CLASS_PLUS || prog->code[idx].op == VLC_OP_CHAR_PLUS) && prog->code[idx].slot >= 1)
+        size_t idx2 = idx;
+        while (idx2 < prog->code_len && (prog->code[idx2].op == VLC_OP_SAVE || prog->code[idx2].op == VLC_OP_WORD_BOUNDARY)) idx2++;
+        if (safe && idx2 < prog->code_len && (prog->code[idx2].op == VLC_OP_CLASS_PLUS || prog->code[idx2].op == VLC_OP_CHAR_PLUS) && prog->code[idx2].slot >= 1)
             prog->has_lead_plus_skip = true;
     }
     uint8_t rb = 0; if (!prog->has_ci && !ast_has_verb(ast_root) && extract_required_char(ast_root, &rb)) { prog->required_char = rb; prog->has_required_char = true; }
