@@ -47,3 +47,18 @@ tests/test_libvlcregex
 
 test_script/test_8mb.txt
 test_script/bench_8mb
+
+# --- eseguibili / artefatti di test e bench (i sorgenti restano tracciati) ---
+tests/*
+!tests/*.c
+!tests/Makefile.am
+
+test_script/*
+!test_script/*.c
+!test_script/*.py
+!test_script/*.sh
+
+# esempi: eseguibili (adatta i nomi se diversi)
+examples/retoit
+examples/bench_vlcregex
+examples/ittore/ittore
