@@ -129,6 +129,7 @@ typedef struct {
     bool has_start_bitmap;
     bool anchored_bol;
     bool starts_bos;         /* first instruction is ANCHOR_BOS: a match can only start at subject offset 0 */
+    bool has_lead_plus_skip;
     bool has_kappa;
     bool case_insensitive;   /* compile-time state: (?i) in effect */
     uint8_t flags_sm;        /* compile-time state: bit0 = (?s) dotall, bit1 = (?m) multiline */

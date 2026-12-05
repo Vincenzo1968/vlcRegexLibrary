@@ -272,12 +272,32 @@ static bool extract_prefix_rec(const nodeType *node, uint8_t *buf, size_t cap, s
     }
 }
 
-static bool compute_start_bits(const nodeType *node, uint8_t bits[32]) {
+static void set_ci_ascii_bit(uint8_t bits[32], uint8_t b, bool ci) {
+    set_bit(bits, b);
+    if (ci) {
+        uint8_t l = (uint8_t)(b | 0x20u);
+        if (l >= 'a' && l <= 'z') {
+            set_bit(bits, l);
+            set_bit(bits, (uint8_t)(l ^ 0x20u));
+        }
+    }
+}
+
+static bool compute_start_bits_ci(const nodeType *node, uint8_t bits[32], bool *ci) {
     if (!node) return false;
     uint8_t b = 0;
-    if (get_node_byte(node, &b)) { set_bit(bits, b); return true; }
+    if (get_node_byte(node, &b)) { set_ci_ascii_bit(bits, b, *ci); return true; }
     { uint32_t cp = 0; uint8_t e[4];
-      if (get_node_cp(node, &cp)) { if (utf8_encode(cp, e) == 0) return false; set_bit(bits, e[0]); return true; } }
+      if (get_node_cp(node, &cp)) {
+          if (utf8_encode(cp, e) == 0) return false;
+          set_bit(bits, e[0]);
+          if (*ci) {
+              uint32_t fcp = unicode_case_fold(cp);
+              if (fcp < 0x80u) set_ci_ascii_bit(bits, (uint8_t)fcp, true);
+              else if (fcp != cp && utf8_encode(fcp, e) > 0) set_bit(bits, e[0]);
+          }
+          return true;
+      } }
     if (node->type == typeCon) {
         if (node->type1 == AST_SPECIALCHAR) {
             uint8_t tmp[32] = {0}; bool neg = false;
@@ -293,24 +313,49 @@ static bool compute_start_bits(const nodeType *node, uint8_t bits[32]) {
             case AST_POSIX_ASCII: case AST_POSIX_CNTRL: case AST_POSIX_GRAPH:
             case AST_POSIX_PRINT: case AST_POSIX_PUNCT:
                 fill_posix_bits(bits, node->type1);
+                if (*ci) {
+                    for (uint8_t c = 'a'; c <= 'z'; c++) {
+                        if ((bits[c >> 3] & (1u << (c & 7u))) || (bits[(c ^ 0x20u) >> 3] & (1u << ((c ^ 0x20u) & 7u)))) {
+                            set_bit(bits, c); set_bit(bits, (uint8_t)(c ^ 0x20u));
+                        }
+                    }
+                }
                 return true;
             default: return false;
         }
     }
     switch (node->type1) {
-        case AST_GROUP: case AST_NAMED_GROUP: case AST_NONCAP_GROUP: case AST_ATOMIC_GROUP:
-            return node->u.opr.nops >= 1 && compute_start_bits(node->u.opr.op[node->u.opr.nops - 1], bits);
+        case AST_GROUP: case AST_NAMED_GROUP: case AST_NONCAP_GROUP: case AST_ATOMIC_GROUP: {
+            bool saved = *ci;
+            bool ok = node->u.opr.nops >= 1 && compute_start_bits_ci(node->u.opr.op[node->u.opr.nops - 1], bits, ci);
+            *ci = saved;
+            return ok;
+        }
+        case AST_FLAGS_GROUP: {
+            bool saved = *ci;
+            const nodeType *fn = node->u.opr.op[0];
+            if (fn && fn->type == typeCon && fn->type1 == AST_INLINE_FLAGS)
+                *ci = apply_icase_flag(fn->u.con.value.strVal, *ci);
+            bool ok = compute_start_bits_ci(node->u.opr.op[1], bits, ci);
+            *ci = saved;
+            return ok;
+        }
         case AST_CONCATENATION:
-            return node->u.opr.nops == 2 && compute_start_bits(node->u.opr.op[0], bits);
+            if (node->u.opr.nops != 2) return false;
+            if (node->u.opr.op[0] && node->u.opr.op[0]->type == typeCon && node->u.opr.op[0]->type1 == AST_INLINE_FLAGS) {
+                *ci = apply_icase_flag(node->u.opr.op[0]->u.con.value.strVal, *ci);
+                return compute_start_bits_ci(node->u.opr.op[1], bits, ci);
+            }
+            return compute_start_bits_ci(node->u.opr.op[0], bits, ci);
         case AST_PLUS: case AST_LAZY_PLUS: case AST_POSSESSIVE_PLUS:
-            return node->u.opr.nops >= 1 && compute_start_bits(node->u.opr.op[0], bits);
+            return node->u.opr.nops >= 1 && compute_start_bits_ci(node->u.opr.op[0], bits, ci);
         case AST_REPRANGE: case AST_LAZY_REPRANGE: case AST_POSSESSIVE_REPRANGE:
             return node->u.opr.nops == 3 && node->u.opr.op[0]->u.con.value.iVal >= 1 &&
-                   compute_start_bits(node->u.opr.op[2], bits);
+                   compute_start_bits_ci(node->u.opr.op[2], bits, ci);
         case AST_OR: {
             if (node->u.opr.nops != 2) return false;
-            uint8_t lb[32] = {0}, rb[32] = {0};
-            if (!compute_start_bits(node->u.opr.op[0], lb) || !compute_start_bits(node->u.opr.op[1], rb)) return false;
+            uint8_t lb[32] = {0}, rb[32] = {0}; bool lci = *ci, rci = *ci;
+            if (!compute_start_bits_ci(node->u.opr.op[0], lb, &lci) || !compute_start_bits_ci(node->u.opr.op[1], rb, &rci)) return false;
             for (int i = 0; i < 32; i++) bits[i] |= (uint8_t)(lb[i] | rb[i]);
             return true;
         }
@@ -318,9 +363,16 @@ static bool compute_start_bits(const nodeType *node, uint8_t bits[32]) {
             uint8_t tmp[32] = {0}; rng_t g; g.n = 0; g.np = 0;
             if (!collect_set_bits(node->u.opr.op[0], tmp, &g)) return false;
             bool neg = (node->type1 == AST_NEGATIVE_SET);
+            if (*ci) {
+                for (uint8_t c = 'a'; c <= 'z'; c++) {
+                    if ((tmp[c >> 3] & (1u << (c & 7u))) || (tmp[(c ^ 0x20u) >> 3] & (1u << ((c ^ 0x20u) & 7u)))) {
+                        set_bit(tmp, c); set_bit(tmp, (uint8_t)(c ^ 0x20u));
+                    }
+                }
+            }
             for (int i = 0; i < 32; i++) bits[i] |= neg ? (uint8_t)~tmp[i] : tmp[i];
             if (neg) { for (int b2 = 0x80; b2 <= 0xFF; b2++) set_bit(bits, (uint8_t)b2); }
-            else if (g.n > 0 || g.np > 0) { for (int b2 = 0xC2; b2 <= 0xF4; b2++) set_bit(bits, (uint8_t)b2); }
+            else if (g.n > 0 || g.np > 0 || *ci) { for (int b2 = 0xC2; b2 <= 0xF4; b2++) set_bit(bits, (uint8_t)b2); }
             return true;
         }
         default: return false;
@@ -337,7 +389,8 @@ static void analyze_prefix(vlc_bytecode_prog_t *p, const nodeType *root) {
         p->literal_prefix_len = plen; p->has_literal_prefix = true;
         if (!stop && p->capture_count == 0) p->is_pure_literal = true;
     }
-    if (!p->has_literal_prefix && compute_start_bits(root, p->start_bitmap)) {
+    bool start_ci = (p->initial_flags & 1u) != 0;
+    if (!p->has_literal_prefix && compute_start_bits_ci(root, p->start_bitmap, &start_ci)) {
         p->has_start_bitmap = true;
     }
 }
@@ -919,10 +972,22 @@ vlc_bytecode_prog_t *vlc_regex_compile_ast_flags(AstArena *arena, const nodeType
         prog->is_pure_literal = false;
         prog->has_literal_prefix = false;
         prog->literal_prefix_len = 0;
-        prog->has_start_bitmap = false;
+        bool start_ci = (prog->initial_flags & 1u) != 0;
+        memset(prog->start_bitmap, 0, sizeof(prog->start_bitmap));
+        prog->has_start_bitmap = (!prog->anchored_bol && compute_start_bits_ci(ast_root, prog->start_bitmap, &start_ci));
     }
     if (ast_has_verb(ast_root)) { prog->is_pure_literal = false; prog->has_literal_prefix = false; prog->literal_prefix_len = 0; }
     prog->starts_bos = (prog->code_len > 1 && prog->code[1].op == VLC_OP_ANCHOR_BOS);
+    {
+        bool safe = true; size_t idx = 1;
+        while (idx < prog->code_len && prog->code[idx].op == VLC_OP_SAVE) idx++;
+        for (size_t i = 0; i < prog->code_len; i++) {
+            vlc_op_t op = prog->code[i].op;
+            if (op == VLC_OP_BACKREF || op == VLC_OP_NAMED_BACKREF || op == VLC_OP_LOOKBEHIND || op == VLC_OP_CALL || op == VLC_OP_WORD_BOUNDARY) { safe = false; break; }
+        }
+        if (safe && idx < prog->code_len && (prog->code[idx].op == VLC_OP_CLASS_PLUS || prog->code[idx].op == VLC_OP_CHAR_PLUS) && prog->code[idx].slot >= 1)
+            prog->has_lead_plus_skip = true;
+    }
     uint8_t rb = 0; if (!prog->has_ci && !ast_has_verb(ast_root) && extract_required_char(ast_root, &rb)) { prog->required_char = rb; prog->has_required_char = true; }
     return prog->compile_error ? NULL : prog;
 }

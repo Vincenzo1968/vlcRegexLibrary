@@ -240,6 +240,19 @@ int main(void) {
     check_pair("a(*ACCEPT)b", "a");
     check_pair("(?i)\xC3\xA8+", "\xC3\x88\xC3\xA8");
     check_pair("(?i)[\xC3\xA0-\xC3\xA9]+", "\xC3\x80\xC3\x88\xC3\xA9");
+    /* Patch 1: (?i) letterale ed equivalenze Unicode (K / Kelvin U+212A, long s U+017F) */
+    check_pair("(?i)error", "no match here, ERROR found");
+    check_pair("(?i)error", "prefix Error suffix");
+    check_pair("(?i)kelvin", "temperature in Kelvin and kelvin");
+    check_pair("(?i)kelvin", "Kelvin \xE2\x84\xAA" "elvin");
+    check_pair("(?i)\xE2\x84\xAA" "elvin", "kelvin");
+    check_pair("(?i)\xE2\x84\xAA" "elvin", "KELVIN");
+    check_pair("(?i)\xE2\x84\xAA" "elvin", "\xE2\x84\xAA" "elvin");
+    check_pair("(?i)\xC5\xBF" "tore", "store STORE \xC5\xBF" "tore");
+    check_pair("(?i:foo)bar", "FOObar");
+    check_pair("(?i:foo)bar", "FOOBAR");
+    check_pair("(?i)foo(?-i)bar", "FOObar");
+    check_pair("(?i)foo(?-i)bar", "FOOBAR");
     /* quick-reject O(N) su .*x */
     check_pair(".*x", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
     unsigned seed = 20261203u; char pat[256], subj[64];
