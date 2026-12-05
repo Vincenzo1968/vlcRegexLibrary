@@ -98,6 +98,7 @@ typedef struct {
     /* Lookup by first byte: 1 = ASCII member, 0 = ASCII non-member,
      * 2 = byte >= 0x80 (multi-byte character: ranges must be consulted). */
     uint8_t tab[256];
+    uint8_t ci_tab[256];
 } vlc_char_class_t;
 
 typedef struct {
@@ -146,6 +147,7 @@ typedef struct {
     bool needs_ast_fallback;
     uint32_t initial_flags;
     bool compile_error;
+    void *jit;
 } vlc_bytecode_prog_t;
 
 vlc_bytecode_prog_t *vlc_regex_compile_ast(AstArena *arena,

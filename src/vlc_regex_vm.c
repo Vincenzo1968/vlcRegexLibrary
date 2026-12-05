@@ -25,6 +25,7 @@
 #include <ctype.h>
 
 #include "vlc_regex_vm.h"
+#include "vlc_regex_jit.h"
 
 #ifndef VLC_VM_MAX_BACKTRACK_STEPS
 #define VLC_VM_MAX_BACKTRACK_STEPS 10000000u
@@ -969,7 +970,15 @@ static int vlc_vm_exec_internal(const vlc_bytecode_prog_t *prog,
         size_t use_ov_sz = ((exec_flags & VLCREGEX_NOTEMPTY) && ovector_size < 2) ? 2 : ovector_size;
         size_t skip_to = (size_t)-1;
         bool commit_abort = false;
-        int rc = run_from_pos_ex(prog, subject, subject_len, pos, use_ov, use_ov_sz, exec_flags, &skip_to, &commit_abort);
+        int rc = -2;
+        if (prog->jit && exec_flags == 0) {
+            bool can_search = (!prog->starts_bos && !prog->has_literal_prefix);
+            rc = vlc_jit_exec((const vlc_jit_prog_t *)prog->jit, prog, subject, subject_len, pos, can_search, use_ov, use_ov_sz);
+            if (can_search && rc == VLC_MATCH_NOMATCH) return VLC_MATCH_NOMATCH;
+        }
+        if (rc == -2) {
+            rc = run_from_pos_ex(prog, subject, subject_len, pos, use_ov, use_ov_sz, exec_flags, &skip_to, &commit_abort);
+        }
         if (rc == VLC_MATCH_OK && (exec_flags & VLCREGEX_NOTEMPTY) && use_ov[0] == use_ov[1]) {
             rc = VLC_MATCH_NOMATCH;
         }
@@ -1011,6 +1020,7 @@ vlcregex_t *vlcregex_compile_opts(const char *pattern, size_t pattern_len, uint3
     if (!re) return NULL;
     if (!vlcregex_parse(pattern, pattern_len, &re->ast, out_err)) { free(re); return NULL; }
     re->prog = vlc_regex_compile_ast_flags(&re->ast.arena, re->ast.root, (uint32_t)re->ast.groupCount, re->ast.namedGroups, re->ast.namedGroupCount, compile_flags);
+    if (re->prog) re->prog->jit = vlc_jit_compile(re->prog);
     if (!re->prog) {
         if (out_err) { out_err->hasError = 1; out_err->line = 1; out_err->firstColumn = 1; out_err->lastColumn = 1; snprintf(out_err->message, sizeof(out_err->message), "bytecode compilation failed"); }
         vlcregex_ast_free(&re->ast); free(re); return NULL;
@@ -1143,4 +1153,4 @@ char *vlcregex_replace(const vlcregex_t *re, const char *subject, size_t subject
 }
 
 int vlcregex_capture_count(const vlcregex_t *re) { return re ? re->ast.groupCount : -1; }
-void vlcregex_free(vlcregex_t *re) { if (!re) return; vlcregex_ast_free(&re->ast); free(re); }
+void vlcregex_free(vlcregex_t *re) { if (!re) return; if (re->prog && re->prog->jit) vlc_jit_free((vlc_jit_prog_t *)re->prog->jit); vlcregex_ast_free(&re->ast); free(re); }

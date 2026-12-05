@@ -46,3 +46,4 @@ tests/test_diff_pcre2
 tests/test_libvlcregex
 
 test_script/test_8mb.txt
+test_script/bench_8mb

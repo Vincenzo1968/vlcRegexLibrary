@@ -434,6 +434,15 @@ static uint32_t add_char_class_r(vlc_bytecode_prog_t *p, const uint8_t bits[32],
         if (b >= 0x80) c->tab[b] = 2;
         else c->tab[b] = (uint8_t)((((bits[b >> 3] >> (b & 7)) & 1) != 0) != negated);
     }
+    for (int b = 0; b < 256; b++) {
+        if (b >= 0x80) c->ci_tab[b] = 2;
+        else {
+            bool in = ((bits[b >> 3] >> (b & 7)) & 1) != 0;
+            int l = b | 0x20;
+            if (!in && l >= 'a' && l <= 'z') { int o = b ^ 0x20; in = ((bits[o >> 3] >> (o & 7)) & 1) != 0; }
+            c->ci_tab[b] = (uint8_t)(in != negated);
+        }
+    }
     if (nr > 0) {
         uint32_t *rr = prog_alloc(p, (size_t)nr * 2u * sizeof(uint32_t));
         if (!rr) return 0;
