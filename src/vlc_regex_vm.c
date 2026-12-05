@@ -109,6 +109,10 @@ static inline size_t class_step(const vlc_char_class_t *cc, const uint8_t *s, si
     return (in != cc->negated) ? n : 0;
 }
 
+size_t vlc_class_step_utf8(const vlc_char_class_t *cc, const uint8_t *s, size_t len, size_t sp, bool ci) {
+    return class_step(cc, s, len, sp, ci);
+}
+
 /* One character matched by '.' (anything but \n) at s[sp]: length in bytes, or 0. */
 static inline size_t any_step(const uint8_t *s, size_t len, size_t sp, bool dotall) {
     uint8_t b = s[sp];
