@@ -1107,6 +1107,34 @@ vlc_bytecode_prog_t *vlc_regex_compile_ast_flags(AstArena *arena, const nodeType
             prog->has_lead_plus_skip = true;
     }
     uint8_t rb = 0; if (!prog->has_ci && !ast_has_verb(ast_root) && extract_required_char(ast_root, &rb)) { prog->required_char = rb; prog->has_required_char = true; }
+    /* Fallback: se extract_required_char non ha trovato nulla, cerca un CHAR
+     * obbligatorio in codice lineare che segua almeno un quantificatore.
+     * Cattura pattern come [class]+@[class]+ dove @ e' obbligatorio.
+     * ATTENZIONE: si ferma su lookaround, CALL/RETURN, COND_CHECK, VERB,
+     * BT_SAVE/CUT, MARK: dentro queste costruzioni i CHAR sono condizionali
+     * (es. (?<!a) richiede che 'a' NON sia nel subject) e usarli come
+     * required_char farebbe perdere match validi. */
+    if (!prog->has_required_char && !prog->has_ci && !ast_has_verb(ast_root)) {
+        bool seen_quant = false;
+        for (size_t i = 1; i < prog->code_len; i++) {
+            vlc_op_t op = prog->code[i].op;
+            if (op == VLC_OP_JUMP || op == VLC_OP_SPLIT ||
+                op == VLC_OP_LOOK_START || op == VLC_OP_LOOK_END || op == VLC_OP_LOOKBEHIND ||
+                op == VLC_OP_CALL || op == VLC_OP_RETURN || op == VLC_OP_COND_CHECK ||
+                op == VLC_OP_VERB || op == VLC_OP_BT_SAVE || op == VLC_OP_BT_CUT || op == VLC_OP_MARK) {
+                break;
+            }
+            if (op == VLC_OP_CHAR_PLUS || op == VLC_OP_CHAR_STAR || op == VLC_OP_CHAR_REPEAT ||
+                op == VLC_OP_CLASS_PLUS || op == VLC_OP_CLASS_STAR || op == VLC_OP_CLASS_REPEAT ||
+                op == VLC_OP_ANY_PLUS || op == VLC_OP_ANY_STAR) {
+                seen_quant = true;
+            } else if (op == VLC_OP_CHAR && !(prog->code[i].flags & 1) && seen_quant) {
+                prog->required_char = prog->code[i].ch;
+                prog->has_required_char = true;
+                break;
+            }
+        }
+    }
     if (!prog->has_ci && !ast_has_verb(ast_root) && prog->code_len >= 2) {
         uint8_t tmp[32]; uint8_t n = 0;
         size_t first = prog->code_len;   /* index of the first instruction of the trailing literal run */
