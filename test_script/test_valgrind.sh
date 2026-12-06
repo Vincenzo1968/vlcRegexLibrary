@@ -21,7 +21,7 @@ if [ ! -x "$RETOIT" ] || [ ! -x "$ITTORE" ]; then
   echo "Error: installed binaries not found ($RETOIT / $ITTORE). Run 'sudo make install' first." >&2
   exit 1
 fi
-if [ ! -f "$LIBDIR/libvlcregex.so" ] || [ ! -f "$LIBDIR/libvlcregex.a" ] || [ ! -f "$INCDIR/vlcregex.h" ]; then
+if [ ! -f "$LIBDIR/libvlcregex.so" ] || [ ! -f "$LIBDIR/libvlcregex.a" ] || [ ! -f "$INCDIR/vlcregex/vlcregex.h" ]; then
   echo "Error: installed library files not found in $LIBDIR / $INCDIR." >&2
   exit 1
 fi
