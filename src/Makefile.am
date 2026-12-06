@@ -13,12 +13,15 @@ libvlcregex_la_SOURCES = \
 	parser.y lexer.l \
 	vlc_regex_parser.c vlc_regex_parser.h \
 	vlc_regex_compile.c vlc_regex_compile.h \
-	vlc_regex_vm.c vlc_regex_vm.h vlc_regex_jit.h \
-	vlc_regex_jit.c vlc_regex_jit.h
+	vlc_regex_vm.c vlc_regex_vm.h \
+	vlc_regex_jit.c vlc_regex_jit.h \
+	vlcregex.h
 
 libvlcregex_la_LDFLAGS = -version-info 2:0:0
 
 include_HEADERS = \
+	vlcregex.h \
+	vlc_regex_jit.h \
 	vlc_regex_parser.h \
 	vlc_regex_compile.h \
 	vlc_regex_vm.h \

@@ -23,7 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <limits.h>
-#include "vlc_regex_parser.h"
+#include "vlcregex.h"
 #include "parser.h"
 #include "lexer.h"
 

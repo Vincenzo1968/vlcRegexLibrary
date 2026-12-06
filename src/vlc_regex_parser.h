@@ -41,8 +41,5 @@ typedef struct _RegexAstResult
 	int namedGroupCount;
 } RegexAstResult;
 
-int vlcregex_parse(const char *pattern, size_t len,
-                RegexAstResult *outResult, RegexError *outError);
-void vlcregex_ast_free(RegexAstResult *result);
 
 #endif // VLC_REGEX_PARSER_H 

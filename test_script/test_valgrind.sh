@@ -21,7 +21,7 @@ if [ ! -x "$RETOIT" ] || [ ! -x "$ITTORE" ]; then
   echo "Error: installed binaries not found ($RETOIT / $ITTORE). Run 'sudo make install' first." >&2
   exit 1
 fi
-if [ ! -f "$LIBDIR/libvlcregex.so" ] || [ ! -f "$LIBDIR/libvlcregex.a" ] || [ ! -f "$INCDIR/vlc_regex_parser.h" ]; then
+if [ ! -f "$LIBDIR/libvlcregex.so" ] || [ ! -f "$LIBDIR/libvlcregex.a" ] || [ ! -f "$INCDIR/vlcregex.h" ]; then
   echo "Error: installed library files not found in $LIBDIR / $INCDIR." >&2
   exit 1
 fi
@@ -144,7 +144,7 @@ echo "=== 0. INSTALLED C LIBRARY CHECK (/usr/local/lib & /usr/local/include) ===
 cat <<'CEOF' > "$tmpdir/api_check.c"
 #include <assert.h>
 #include <string.h>
-#include <vlc_regex_parser.h>
+#include <vlcregex.h>
 
 int main(void)
 {

@@ -1,8 +1,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-#include "vlc_regex_parser.h"
-#include "vlc_regex_vm.h"
+#include "vlcregex.h"
 #include <stdlib.h>
 
 int main(void)
@@ -190,6 +189,23 @@ int main(void)
             assert((rc == VLC_MATCH_OK) == (cases[i].ok != 0));
             if (cases[i].ok) assert(ov[0] == cases[i].s && ov[1] == cases[i].e);
             vlcregex_free(r);
+        }
+        /* leading class with non-ASCII members (UTF-8 JIT classes) */
+        {
+            struct { const char *pat; const char *subj; size_t s, e; } u[] = {
+                { "[^\xc3\xa9]+z",       "\xe4\xb8\xad" "z", 0, 4 },
+                { "[a-z\xc3\xa0-\xc3\xbc]+@", "\xc3\xa0@",      0, 3 },
+                { "[a-z\xc3\xa0-\xc3\xbc]+@", "x\xc3\xa0@",     0, 4 },
+                { "\\w+ing\\b",       "\xc3\xa8 xing",        3, 7 },
+                { "(\\w+)@(\\w+)\\.com", "\xc3\xa8 a@b.com",    3, 10 },
+            };
+            for (size_t i = 0; i < 5; i++) {
+                vlcregex_t *ur = vlcregex_compile(u[i].pat, strlen(u[i].pat), &err);
+                assert(ur != NULL);
+                assert(vlcregex_exec(ur, u[i].subj, strlen(u[i].subj), 0, ov, 8) == VLC_MATCH_OK);
+                assert(ov[0] == u[i].s && ov[1] == u[i].e);
+                vlcregex_free(ur);
+            }
         }
         /* captures of a failed attempt must not leak into the next start position */
         vlcregex_t *r = vlcregex_compile("a(?:d|(b)c)", 11, &err);

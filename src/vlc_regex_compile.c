@@ -23,7 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "vlc_regex_compile.h"
+#include "vlcregex.h"
 
 static void *prog_alloc(vlc_bytecode_prog_t *p, size_t sz) {
     if (!p || !p->arena || sz == 0) {

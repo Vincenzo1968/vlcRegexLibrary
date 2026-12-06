@@ -155,19 +155,7 @@ typedef struct {
     void *jit;
 } vlc_bytecode_prog_t;
 
-vlc_bytecode_prog_t *vlc_regex_compile_ast(AstArena *arena,
-                                           const nodeType *ast_root,
-                                           uint32_t capture_count);
-
-vlc_bytecode_prog_t *vlc_regex_compile_ast_ex(AstArena *arena,
-                                              const nodeType *ast_root,
-                                              uint32_t capture_count,
-                                              const RegexNamedGroup *named_groups,
-                                              int named_group_count);
-
-vlc_bytecode_prog_t *vlc_regex_compile_ast_flags(AstArena *arena, const nodeType *ast_root, uint32_t capture_count, const RegexNamedGroup *named_groups, int named_group_count, uint32_t initial_flags);
-
-void vlc_bytecode_dump(const vlc_bytecode_prog_t *prog);
+/* Functions: see vlcregex.h */
 
 #ifdef __cplusplus
 }

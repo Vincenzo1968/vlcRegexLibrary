@@ -1,8 +1,6 @@
 #define PCRE2_CODE_UNIT_WIDTH 8
 #include <pcre2.h>
-#include "vlc_regex_parser.h"
-#include "vlc_regex_compile.h"
-#include "vlc_regex_vm.h"
+#include "vlcregex.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>

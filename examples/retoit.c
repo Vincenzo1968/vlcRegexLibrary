@@ -23,7 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "vlc_regex_parser.h"
+#include "vlcregex.h"
 
 void printUnicodeProperties(int prop, int pos)
 {

@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include "vlc_regex_vm.h"
+#include "vlcregex.h"
 
 static double now_ms(void) {
     struct timespec ts;

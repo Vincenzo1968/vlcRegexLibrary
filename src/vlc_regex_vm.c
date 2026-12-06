@@ -27,8 +27,7 @@
 #include <emmintrin.h>
 #endif
 
-#include "vlc_regex_vm.h"
-#include "vlc_regex_jit.h"
+#include "vlcregex.h"
 
 #ifndef VLC_VM_MAX_BACKTRACK_STEPS
 #define VLC_VM_MAX_BACKTRACK_STEPS 10000000u

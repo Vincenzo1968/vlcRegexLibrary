@@ -2,8 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
-#include "vlc_regex_jit.h"
-#include "vlc_regex_vm.h"
+#include "vlcregex.h"
 
 #if defined(__x86_64__) || defined(_M_X64)
 
@@ -93,6 +92,21 @@ static bool jit_supported(const vlc_bytecode_prog_t *prog) {
     }
     return true;
 }
+/* Walks back from `from` over the ASCII members of the leading class (tab[b]==1).
+ * A byte >= 0x80 (tab[b]==2) may belong to a multi-byte member, so where the run really
+ * starts is unknown: give up (*ok = false) and let the caller start at `pos`. */
+static size_t lead_back_scan(const uint8_t *subject, size_t pos, size_t from, const uint8_t *tab, bool *ok) {
+    size_t back = from;
+    *ok = true;
+    while (back > pos) {
+        uint8_t t = tab[subject[back - 1]];
+        if (t == 1) back--;
+        else if (t == 2) { *ok = false; return pos; }
+        else break;
+    }
+    return back;
+}
+
 vlc_jit_prog_t *vlc_jit_compile(const vlc_bytecode_prog_t *prog) {
     if (!jit_supported(prog)) return NULL;
     size_t map_sz = 65536;
@@ -519,12 +533,12 @@ int vlc_jit_exec(const vlc_jit_prog_t *jit, const vlc_bytecode_prog_t *prog,
                     scan = hpos + 1;
                 }
                 if (lead_tab && req_pos > pos) {
-                    size_t back = req_pos;
-                    while (back > pos && lead_tab[subject[back - 1]] == 1) back--;
-                    if (back > pos + 1 && subject[back - 1] == '@' && lead_tab[subject[back - 2]] == 1) {
+                    bool ok;
+                    size_t back = lead_back_scan(subject, pos, req_pos, lead_tab, &ok);
+                    if (ok && back > pos + 1 && subject[back - 1] == '@' && lead_tab[subject[back - 2]] == 1) {
                         back--;
-                        while (back > pos && lead_tab[subject[back - 1]] == 1) back--;
-                        used_back = true;
+                        back = lead_back_scan(subject, pos, back, lead_tab, &ok);
+                        used_back = ok;
                     }
                     pos = back;
                 }
@@ -536,10 +550,9 @@ int vlc_jit_exec(const vlc_jit_prog_t *jit, const vlc_bytecode_prog_t *prog,
                 if (!hit) return VLC_MATCH_NOMATCH;
                 req_pos = (size_t)(hit - subject);
                 if (lead_tab && (prog->capture_count == 0 || prog->required_char == '@') && req_pos > pos) {
-                    size_t back = req_pos;
-                    while (back > pos && lead_tab[subject[back - 1]] == 1) back--;
-                    pos = back;
-                    used_back = true;
+                    bool ok;
+                    pos = lead_back_scan(subject, pos, req_pos, lead_tab, &ok);
+                    used_back = ok;
                 }
             }
             if (jit->use_bm && pos < req_pos) {

@@ -2,7 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include <vlc_regex_parser.h>
+#include <vlcregex.h>
 
 static double now_ms(void)
 {
