@@ -730,7 +730,7 @@ static int run_from_pos_ex(const vlc_bytecode_prog_t *prog,
                 }
                 free_bt_stack_ex(stack, stack_top, pool_buf, pool_buf + 256 * 16);
                 stack_top = 0;
-                if (code == 4 && out_skip_to && sp > *out_skip_to) *out_skip_to = sp;
+                if (code == 4 && out_skip_to && (*out_skip_to == (size_t)-1 || sp > *out_skip_to)) *out_skip_to = sp;
                 if (code == 5 && out_commit_abort) *out_commit_abort = true;
                 pc++; break;
             }
@@ -833,6 +833,10 @@ static bool ci_prefix_eq(const uint8_t *s, const uint8_t *p, size_t n) {
     }
     return true;
 }
+extern int vlc_jit_exec_ex(const vlc_jit_prog_t *jit, const vlc_bytecode_prog_t *prog,
+                           const uint8_t *subject, size_t subject_len, size_t init_sp,
+                           bool search_mode, size_t *ovector, size_t ovector_size,
+                           size_t *out_skip_to, bool *out_commit_abort);
 static const uint8_t *find_next_candidate(const vlc_bytecode_prog_t *prog,
                                           const uint8_t *subject,
                                           size_t subject_len,
@@ -1025,7 +1029,7 @@ static int vlc_vm_exec_internal(const vlc_bytecode_prog_t *prog,
         int rc = -2;
         if (prog->jit && !custom_step_limit && exec_flags == 0) {
             bool can_search = (!prog->starts_bos && !prog->has_literal_prefix);
-            rc = vlc_jit_exec((const vlc_jit_prog_t *)prog->jit, prog, subject, subject_len, pos, can_search, use_ov, use_ov_sz);
+            rc = vlc_jit_exec_ex((const vlc_jit_prog_t *)prog->jit, prog, subject, subject_len, pos, can_search, use_ov, use_ov_sz, &skip_to, &commit_abort);
             if (can_search && rc == VLC_MATCH_NOMATCH) return VLC_MATCH_NOMATCH;
         }
         if (rc == -2) {
