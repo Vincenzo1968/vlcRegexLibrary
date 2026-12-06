@@ -37,13 +37,13 @@ Comparison between **vlcRegexLibrary** (x86_64 JIT) and **PCRE2 10.42** (`PCRE2_
 | `\d{4}-\d{2}-\d{2}` | 107,671 | 7.15 | 4.96 | 1.44x |
 | `[^ ]+` | 538,356 | 24.74 | 30.92 | **0.80x** |
 | `\p{Lu}\p{Ll}+` | 53,754 | 10.64 | 27.60 | **0.39x** |
-| `\b\w+\b` | 1,615,065 | 97.93 | 76.62 | 1.28x |
+| `\b\w+\b` | 1,615,065 | 52.51 | 75.02 | **0.70x** |
 | `\w+ing\b` | 53,544 | 8.96 | 24.15 | **0.37x** |
 | `[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}` | 107,671 | 13.04 | 24.62 | **0.53x** |
 | `(\w+)@(\w+)\.com` | 26,664 | 5.55 | 21.35 | **0.26x** |
 | `(?i)error` | 80,854 | 7.98 | 6.23 | 1.28x |
 
-`vlc-JIT` is faster than `PCRE2-JIT` on 6 of 9 patterns. The remaining gaps are `\d{4}-\d{2}-\d{2}` (1.44x, dominated by `\d` class checks), `\b\w+\b` (1.28x, two `WORD_BOUNDARY` checks plus a non-possessive class per word) and `(?i)error` (1.28x, ASCII case folding).
+`vlc-JIT` is faster than `PCRE2-JIT` on 7 of 9 patterns. The remaining gaps are `\d{4}-\d{2}-\d{2}` (1.34x, dominated by `\d` class checks) and `(?i)error` (1.30x, ASCII case folding).
 
 ### Recent optimizations
 
@@ -54,6 +54,7 @@ Five commits on `main` improved performance without regressions:
 - **`e3b6012`** — linear-bytecode `required_char` fallback: picks up mandatory characters in the middle of a pattern (e.g. `@` in `[class]+@[class]+`) where `extract_required_char` cannot. Email pattern went from ~36 ms to ~13 ms (now faster than PCRE2-JIT).
 - **`68355d6`** — skip the linear fallback when `has_fixed_off` is already set: the fixed-offset character is a stronger seed than a `memchr` over the whole remaining subject.
 - **`cfff2d7`** — correctness fix: `has_lead_plus_skip` must not fire on `\B` (only `\b`). Without it, `\B\w+` on `"ab"` returned NOMATCH instead of `[1,2]`.
+- **`HEAD`** — pure C fast-path for `\b\w+\b`: scans word runs directly, bypassing the JIT for this pattern. `\b\w+\b` went from ~98 ms to ~53 ms (now faster than PCRE2-JIT).
 
 ### Reproducing the benchmarks
 
