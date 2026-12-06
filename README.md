@@ -90,6 +90,15 @@ This installs:
 * Public headers into `/usr/local/include/vlcregex` and a `pkg-config` metadata file (`vlcregex.pc`) into `/usr/local/lib/pkgconfig`. Application code only needs `#include <vlcregex/vlcregex.h>`: it declares the whole API, grouped as high-level API, front-end (parser/compiler), VM and JIT.
 * Example binaries (`retoit`, `ittore`) into `/usr/local/bin`
 
+### Windows (MinGW-w64)
+
+The library builds with MinGW-w64 (GCC or Clang), including the x86_64 JIT: the generated code keeps the System V calling convention and the entry point and the C helpers it calls are declared `sysv_abi`, while executable memory comes from `VirtualAlloc`/`VirtualProtect`. MSVC is not supported. From Linux you can cross-compile and test the Windows build under wine:
+
+```bash
+sudo apt install gcc-mingw-w64-x86-64 wine64
+test_script/test_wine.sh
+```
+
 ## Quick Start (C API)
 
 For the full C API manual (`vlcregex_find_all`, `vlcregex_replace`, `vlcregex_set_step_limit`, flags, return codes, and UTF-8 behavior on invalid subjects), see **[docs/API.md](docs/API.md)**.

@@ -46,6 +46,28 @@
 #include "vlc_regex_parser.h"
 #include "vlc_regex_compile.h"
 
+/* ---- internal portability helpers (used by the JIT and the VM) ---- */
+
+/* The JIT is available on x86_64 with GCC or Clang (Linux, macOS, BSD, MinGW). */
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+#define VLC_JIT_SUPPORTED 1
+#endif
+
+#if defined(_WIN32)
+#define VLC_HIDDEN
+#if defined(VLC_JIT_SUPPORTED)
+/* The generated machine code follows the System V AMD64 calling convention: on
+ * Windows the entry point and every C helper it calls are declared sysv_abi,
+ * so the compiler converts at the boundary and the code generator is shared. */
+#define VLC_JIT_ABI __attribute__((sysv_abi))
+#endif
+#else
+#define VLC_HIDDEN __attribute__((visibility("hidden")))
+#endif
+#ifndef VLC_JIT_ABI
+#define VLC_JIT_ABI
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif

@@ -105,7 +105,7 @@ static inline size_t class_step(const vlc_char_class_t *cc, const uint8_t *s, si
     return (in != cc->negated) ? n : 0;
 }
 
-size_t vlc_class_step_utf8(const vlc_char_class_t *cc, const uint8_t *s, size_t len, size_t sp, bool ci) {
+VLC_JIT_ABI size_t vlc_class_step_utf8(const vlc_char_class_t *cc, const uint8_t *s, size_t len, size_t sp, bool ci) {
     return class_step(cc, s, len, sp, ci);
 }
 
@@ -833,7 +833,7 @@ static bool ci_prefix_eq(const uint8_t *s, const uint8_t *p, size_t n) {
     }
     return true;
 }
-__attribute__((visibility("hidden")))
+VLC_HIDDEN
 extern int vlc_jit_exec_ex(const vlc_jit_prog_t *jit, const vlc_bytecode_prog_t *prog,
                            const uint8_t *subject, size_t subject_len, size_t init_sp,
                            bool search_mode, size_t *ovector, size_t ovector_size,

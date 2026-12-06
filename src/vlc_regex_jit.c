@@ -1,10 +1,43 @@
 #define _GNU_SOURCE
 #include <stdlib.h>
 #include <string.h>
-#include <sys/mman.h>
 #include "vlcregex.h"
+#if defined(VLC_JIT_SUPPORTED)
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#else
+#include <sys/mman.h>
+#endif
+#endif
 
-#if defined(__x86_64__) || defined(_M_X64)
+#if defined(VLC_JIT_SUPPORTED)
+
+/* Executable memory: allocate read/write, fill, then switch to read/execute (W^X). */
+static uint8_t *jit_mem_alloc(size_t n) {
+#if defined(_WIN32)
+    return (uint8_t *)VirtualAlloc(NULL, n, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+#else
+    void *m = mmap(NULL, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    return (m == MAP_FAILED) ? NULL : (uint8_t *)m;
+#endif
+}
+static int jit_mem_make_exec(uint8_t *m, size_t n) {
+#if defined(_WIN32)
+    DWORD old;
+    return VirtualProtect(m, n, PAGE_EXECUTE_READ, &old) ? 0 : -1;
+#else
+    return mprotect(m, n, PROT_READ | PROT_EXEC);
+#endif
+}
+static void jit_mem_free(uint8_t *m, size_t n) {
+#if defined(_WIN32)
+    (void)n; VirtualFree(m, 0, MEM_RELEASE);
+#else
+    munmap(m, n);
+#endif
+}
 
 typedef struct {
     uint8_t *pc_addr;
@@ -28,7 +61,7 @@ typedef struct {
     size_t slots[VLC_JIT_MAX_SLOTS];
 } vlc_jit_call_node_t;
 
-typedef int64_t (*vlc_jit_entry_t)(const uint8_t *subject, size_t len, size_t sp,
+typedef int64_t (VLC_JIT_ABI *vlc_jit_entry_t)(const uint8_t *subject, size_t len, size_t sp,
                                    size_t *slots, vlc_jit_bt_t *bt_base, vlc_jit_bt_t *bt_end,
                                    size_t search_mode, vlc_jit_call_node_t *call_nodes, size_t *verb_out);
 
@@ -60,9 +93,9 @@ static void patch_rel8(jit_buf_t *b, size_t disp_off, size_t target_off) {
     if (rel < -128 || rel > 127) { b->oom = true; return; }
     b->buf[disp_off] = (uint8_t)(int8_t)rel;
 }
-static size_t jit_any_u8(const uint8_t *s,size_t l,size_t p,bool d){uint8_t b=s[p];if(b<0x80u)return(b==10&&!d)?0:1;size_t n;uint32_t c,m;if(b>=0xC2u&&b<=0xDFu){n=2;c=b&31;m=0x80u;}else if((b&0xF0u)==0xE0u){n=3;c=b&15;m=0x800u;}else if(b>=0xF0u&&b<=0xF4u){n=4;c=b&7;m=0x10000u;}else return 0;if(l-p<n)return 0;for(size_t i=1;i<n;i++){uint8_t x=s[p+i];if((x&0xC0u)!=0x80u)return 0;c=(c<<6)|(x&63);}return(c<m||c>0x10FFFFu||(c>=0xD800u&&c<=0xDFFFu))?0:n;}
+static VLC_JIT_ABI size_t jit_any_u8(const uint8_t *s,size_t l,size_t p,bool d){uint8_t b=s[p];if(b<0x80u)return(b==10&&!d)?0:1;size_t n;uint32_t c,m;if(b>=0xC2u&&b<=0xDFu){n=2;c=b&31;m=0x80u;}else if((b&0xF0u)==0xE0u){n=3;c=b&15;m=0x800u;}else if(b>=0xF0u&&b<=0xF4u){n=4;c=b&7;m=0x10000u;}else return 0;if(l-p<n)return 0;for(size_t i=1;i<n;i++){uint8_t x=s[p+i];if((x&0xC0u)!=0x80u)return 0;c=(c<<6)|(x&63);}return(c<m||c>0x10FFFFu||(c>=0xD800u&&c<=0xDFFFu))?0:n;}
 static void emit_any_u8(jit_buf_t *b,bool d){uint8_t p[]={0x51,0x52,0x56,0x41,0x50,0x41,0x51,0x41,0x52,0x41,0x53,0x48,0x83,0xEC,8,0x4C,0x89,0xE7,0x4C,0x89,0xEE,0x48,0x89,0xDA,0xB9};for(size_t i=0;i<sizeof(p);i++)emit_b(b,p[i]);emit_u32(b,d?1:0);emit_b(b,0x48);emit_b(b,0xB8);emit_u64(b,(uint64_t)(uintptr_t)jit_any_u8);uint8_t q[]={0xFF,0xD0,0x48,0x83,0xC4,8,0x41,0x5B,0x41,0x5A,0x41,0x59,0x41,0x58,0x5E,0x5A,0x59};for(size_t i=0;i<sizeof(q);i++)emit_b(b,q[i]);}
-static size_t jit_utf8_char_step(const uint8_t *s, size_t len, size_t sp, uint32_t folded_cp) {
+static VLC_JIT_ABI size_t jit_utf8_char_step(const uint8_t *s, size_t len, size_t sp, uint32_t folded_cp) {
     uint32_t cp;
     size_t n = jit_any_u8(s, len, sp, true);
     if (n == 0) return 0;
@@ -73,7 +106,7 @@ static size_t jit_utf8_char_step(const uint8_t *s, size_t len, size_t sp, uint32
     return (unicode_case_fold(cp) == folded_cp) ? n : 0;
 }
 
-static size_t jit_newline_step(const uint8_t *s, size_t len, size_t sp, uint32_t unused) {
+static VLC_JIT_ABI size_t jit_newline_step(const uint8_t *s, size_t len, size_t sp, uint32_t unused) {
     (void)unused;
     if (s[sp] == '\r') return (sp + 1 < len && s[sp + 1] == '\n') ? 2u : 1u;
     uint32_t cp;
@@ -86,7 +119,7 @@ static size_t jit_newline_step(const uint8_t *s, size_t len, size_t sp, uint32_t
     return (cp == 0x0Au || cp == 0x0Bu || cp == 0x0Cu || cp == 0x85u || cp == 0x2028u || cp == 0x2029u) ? n : 0;
 }
 
-static size_t jit_grapheme_step(const uint8_t *s, size_t len, size_t sp, uint32_t unused) {
+static VLC_JIT_ABI size_t jit_grapheme_step(const uint8_t *s, size_t len, size_t sp, uint32_t unused) {
     (void)unused;
     size_t cur = sp;
     size_t n = jit_any_u8(s, len, cur, true);
@@ -106,7 +139,7 @@ static size_t jit_grapheme_step(const uint8_t *s, size_t len, size_t sp, uint32_
     return cur - sp;
 }
 
-typedef size_t (*jit_step4_fn)(const uint8_t *, size_t, size_t, uint32_t);
+typedef size_t (VLC_JIT_ABI *jit_step4_fn)(const uint8_t *, size_t, size_t, uint32_t);
 static void emit_call_step4(jit_buf_t *b, jit_step4_fn fn, uint32_t arg4) {
     uint8_t p[] = {0x51,0x52,0x56,0x41,0x50,0x41,0x51,0x41,0x52,0x41,0x53,0x48,0x83,0xEC,8,
                    0x4C,0x89,0xE7,0x4C,0x89,0xEE,0x48,0x89,0xDA,0xB9};
@@ -127,7 +160,7 @@ static size_t jit_decode_cp(const uint8_t *s, size_t len, size_t p, uint32_t *ou
     return n;
 }
 
-static size_t jit_uprop_step(const uint8_t *s, size_t len, size_t sp, uint32_t pid) {
+static VLC_JIT_ABI size_t jit_uprop_step(const uint8_t *s, size_t len, size_t sp, uint32_t pid) {
     uint32_t cp;
     size_t n = jit_decode_cp(s, len, sp, &cp);
     return (n > 0 && unicode_prop_match((int)(int32_t)pid, cp)) ? n : 0;
@@ -152,11 +185,11 @@ static size_t jit_match_span(const uint8_t *s, size_t len, size_t sp, size_t gs,
     return p2 - sp;
 }
 
-static size_t jit_backref_step(const uint8_t *s, size_t len, size_t sp, const size_t *slots, uint32_t gid, uint32_t flags) {
+static VLC_JIT_ABI size_t jit_backref_step(const uint8_t *s, size_t len, size_t sp, const size_t *slots, uint32_t gid, uint32_t flags) {
     return jit_match_span(s, len, sp, slots[gid * 2u], slots[gid * 2u + 1u], flags);
 }
 
-static size_t jit_named_backref_step(const uint8_t *s, size_t len, size_t sp, const size_t *slots, const RegexNamedGroup *ng, uint32_t flags) {
+static VLC_JIT_ABI size_t jit_named_backref_step(const uint8_t *s, size_t len, size_t sp, const size_t *slots, const RegexNamedGroup *ng, uint32_t flags) {
     if (!ng) return (size_t)-1;
     for (int k = ng->count - 1; k >= 0; k--) {
         size_t g = (size_t)ng->groupIds[k];
@@ -183,7 +216,7 @@ static void emit_call_backref(jit_buf_t *b, bool is_named, uint64_t arg5, uint32
     for (size_t i = 0; i < sizeof(q); i++) emit_b(b, q[i]);
 }
 
-static size_t jit_lookbehind_step(const uint8_t *s, size_t sp, uint32_t steps) {
+static VLC_JIT_ABI size_t jit_lookbehind_step(const uint8_t *s, size_t sp, uint32_t steps) {
     size_t cur = sp;
     while (steps > 0) {
         if (cur == 0) return (size_t)-1;
@@ -206,7 +239,7 @@ static void emit_call_lookbehind(jit_buf_t *b, uint32_t steps) {
     for (size_t i = 0; i < sizeof(q); i++) emit_b(b, q[i]);
 }
 
-static size_t jit_cond_check(const size_t *slots, const vlc_bytecode_prog_t *prog, uint32_t ch, uint32_t slot) {
+static VLC_JIT_ABI size_t jit_cond_check(const size_t *slots, const vlc_bytecode_prog_t *prog, uint32_t ch, uint32_t slot) {
     if (ch == 0) {
         size_t g = (size_t)slot;
         return (g <= 31u && slots[g * 2u] != (size_t)-1 && slots[g * 2u + 1u] != (size_t)-1) ? 1u : 0u;
@@ -237,7 +270,7 @@ static void emit_call_cond(jit_buf_t *b, const vlc_bytecode_prog_t *prog, uint32
     for (size_t i = 0; i < sizeof(q); i++) emit_b(b, q[i]);
 }
 
-extern size_t vlc_class_step_utf8(const vlc_char_class_t *cc, const uint8_t *s, size_t len, size_t sp, bool ci);
+extern VLC_JIT_ABI size_t vlc_class_step_utf8(const vlc_char_class_t *cc, const uint8_t *s, size_t len, size_t sp, bool ci);
 
 static void emit_call_class_utf8(jit_buf_t *b, const vlc_char_class_t *cc, bool ci) {
     /* Save caller-saved registers: rcx, rdx, rsi, r8, r9, r10, r11 (7 regs = 56 bytes; +8 align = 64 bytes) */
@@ -336,8 +369,8 @@ static size_t lead_back_scan(const uint8_t *subject, size_t pos, size_t from, co
 vlc_jit_prog_t *vlc_jit_compile(const vlc_bytecode_prog_t *prog) {
     if (!jit_supported(prog)) return NULL;
     size_t map_sz = 65536;
-    uint8_t *mem = mmap(NULL, map_sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (mem == MAP_FAILED) return NULL;
+    uint8_t *mem = jit_mem_alloc(map_sz);
+    if (!mem) return NULL;
     jit_buf_t b = { .buf = mem, .len = 0, .cap = map_sz, .oom = false };
     /* Save/restore only the capture slots actually in use (2*(groups+1)),
      * not all 16: this is the dominant backtrack-frame cost for patterns
@@ -393,7 +426,7 @@ vlc_jit_prog_t *vlc_jit_compile(const vlc_bytecode_prog_t *prog) {
     emit_b(&b, 0x5B); emit_b(&b, 0xC3);
 
     vlc_jit_prog_t *jp = calloc(1, sizeof(vlc_jit_prog_t));
-    if (!jp) { munmap(mem, map_sz); return NULL; }
+    if (!jp) { jit_mem_free(mem, map_sz); return NULL; }
     if (prog->has_start_bitmap) {
         jp->use_bm = true;
         for (int c = 0; c < 256; c++) jp->bm_tab[c] = (uint8_t)((prog->start_bitmap[c >> 3] >> (c & 7)) & 1u);
@@ -401,7 +434,7 @@ vlc_jit_prog_t *vlc_jit_compile(const vlc_bytecode_prog_t *prog) {
 
     typedef struct { size_t disp_off; size_t target_pc; } fixup_t;
     fixup_t *fixups = calloc(prog->code_len * 8 + 32, sizeof(fixup_t));
-    if (!fixups) { free(jp); munmap(mem, map_sz); return NULL; }
+    if (!fixups) { free(jp); jit_mem_free(mem, map_sz); return NULL; }
     size_t nfix = 0;
     size_t bt_off = b.len;
     emit_b(&b, 0x4C); emit_b(&b, 0x3B); emit_b(&b, 0x3C); emit_b(&b, 0x24);
@@ -532,7 +565,7 @@ vlc_jit_prog_t *vlc_jit_compile(const vlc_bytecode_prog_t *prog) {
     patch_rel32(&b, ovf_j, epilogue_off);
     patch_rel32(&b, entry_jmp, b.len);
     size_t *pc_off = calloc(prog->code_len + 1, sizeof(size_t));
-    if (!pc_off) { free(fixups); free(jp); munmap(mem, map_sz); return NULL; }
+    if (!pc_off) { free(fixups); free(jp); jit_mem_free(mem, map_sz); return NULL; }
 
     for (size_t pc = 0; pc < prog->code_len; pc++) {
         pc_off[pc] = b.len;
@@ -1091,20 +1124,20 @@ vlc_jit_prog_t *vlc_jit_compile(const vlc_bytecode_prog_t *prog) {
         }
     }
     free(pc_off); free(fixups);
-    if (b.oom || mprotect(mem, map_sz, PROT_READ | PROT_EXEC) != 0) { free(jp); munmap(mem, map_sz); return NULL; }
+    if (b.oom || jit_mem_make_exec(mem, map_sz) != 0) { free(jp); jit_mem_free(mem, map_sz); return NULL; }
     jp->code = mem; jp->map_size = map_sz; jp->fn = (void *)mem;
     return jp;
 }
 static _Thread_local vlc_jit_bt_t tl_jit_bt_stack[256];
 static _Thread_local vlc_jit_call_node_t tl_jit_call_nodes[VLC_JIT_CALL_POOL_CAP];
 
-__attribute__((visibility("hidden")))
+VLC_HIDDEN
 int vlc_jit_exec_ex(const vlc_jit_prog_t *jit, const vlc_bytecode_prog_t *prog,
                     const uint8_t *subject, size_t subject_len, size_t init_sp,
                     bool search_mode, size_t *ovector, size_t ovector_size,
                     size_t *out_skip_to, bool *out_commit_abort);
 
-__attribute__((visibility("hidden")))
+VLC_HIDDEN
 int vlc_jit_exec_ex(const vlc_jit_prog_t *jit, const vlc_bytecode_prog_t *prog,
                     const uint8_t *subject, size_t subject_len, size_t init_sp,
                     bool search_mode, size_t *ovector, size_t ovector_size,
@@ -1247,7 +1280,7 @@ int vlc_jit_exec(const vlc_jit_prog_t *jit, const vlc_bytecode_prog_t *prog,
 
 void vlc_jit_free(vlc_jit_prog_t *jit) {
     if (!jit) return;
-    if (jit->code) munmap(jit->code, jit->map_size);
+    if (jit->code) jit_mem_free(jit->code, jit->map_size);
     free(jit);
 }
 #else

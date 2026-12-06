@@ -17,7 +17,7 @@ libvlcregex_la_SOURCES = \
 	vlc_regex_jit.c vlc_regex_jit.h \
 	vlcregex.h
 
-libvlcregex_la_LDFLAGS = -version-info 2:0:0
+libvlcregex_la_LDFLAGS = -version-info 2:0:0 -no-undefined
 
 vlcregex_includedir = $(includedir)/vlcregex
 vlcregex_include_HEADERS = \
