@@ -66,17 +66,19 @@ sudo ldconfig
 
 This installs:
 * Shared and static libraries (`libvlcregex.so`, `libvlcregex.a`) into `/usr/local/lib`
-* Public headers into `/usr/local/include`. Application code only needs `#include <vlcregex.h>`: it declares the whole API, grouped as high-level API, front-end (parser/compiler), VM and JIT. (`vlc_regex_parser.h`, `vlc_regex_compile.h`, `ast.h`, ... hold the data types and are included by it; `vlc_regex_vm.h` and `vlc_regex_jit.h` are compatibility wrappers.)
+* Public headers into `/usr/local/include/vlcregex` and a `pkg-config` metadata file (`vlcregex.pc`) into `/usr/local/lib/pkgconfig`. Application code only needs `#include <vlcregex/vlcregex.h>`: it declares the whole API, grouped as high-level API, front-end (parser/compiler), VM and JIT.
 * Example binaries (`retoit`, `ittore`) into `/usr/local/bin`
 
 ## Quick Start (C API)
+
+For the full C API manual (`vlcregex_find_all`, `vlcregex_replace`, `vlcregex_set_step_limit`, flags, return codes, and UTF-8 behavior on invalid subjects), see **[docs/API.md](docs/API.md)**.
 
 ### 1. High-Level Compile & Match (`vlcregex.h`)
 
 ```c
 #include <stdio.h>
 #include <string.h>
-#include <vlcregex.h>
+#include <vlcregex/vlcregex.h>
 
 int main(void)
 {
@@ -110,7 +112,7 @@ int main(void)
 ```c
 #include <stdio.h>
 #include <string.h>
-#include <vlcregex.h>
+#include <vlcregex/vlcregex.h>
 
 int main(void)
 {
@@ -135,7 +137,7 @@ int main(void)
 Compile your program linking against `-lvlcregex`:
 
 ```bash
-gcc example.c -lvlcregex -o example
+gcc example.c $(pkg-config --cflags --libs vlcregex) -o example
 ```
 
 ## TODO
@@ -143,12 +145,8 @@ gcc example.c -lvlcregex -o example
 Possible improvements, in order of importance.
 
 1. **Capture-group edge cases.** In a few very unusual patterns (nested quantified groups combined with backreferences to the group itself) a capture group can be reported as set where PCRE2 leaves it unset, or with a different span. The overall match is unaffected. Differential testing against PCRE2 found these only in randomly generated patterns; they still need to be minimized and fixed.
-2. **Step limit.** Patterns with exponential backtracking stop with an error once the VM step limit is reached. A configurable limit (and a dedicated error code) in the API would let applications choose their own trade-off.
-3. **JIT coverage.** The x86_64 JIT handles literals, classes (including Unicode ranges), alternation, quantifiers, anchors, word boundaries and up to 7 capture groups. Backreferences, lookarounds, Unicode properties (`\p{..}` inside classes), recursion, conditionals and verbs fall back to the VM automatically.
-4. **Other architectures.** The JIT is x86_64 only; other platforms use the VM.
-5. **Wider differential testing.** Extend the random pattern generator with recursion, conditionals, backtracking verbs, `\p{Script}`, `\X` and branch reset groups, and run the tests under ASan/UBSan in addition to Valgrind.
-6. **Installation layout.** Install the headers into a `vlcregex/` subdirectory of the include path (the type headers have generic names such as `ast.h` and `arena.h`) and add a `pkg-config` file.
-7. **Documentation.** A reference manual for the API (`vlcregex_find_all`, `vlcregex_replace`, flags, return codes, UTF-8 behavior on invalid subjects).
+2. **Other architectures.** The JIT is x86_64 only (supporting literals, classes including Unicode ranges and `\p{..}` properties, alternation, quantifiers, atomic groups/possessive quantifiers, anchors, word boundaries, `.+`/`.*`, `\C`, and up to 31 capture groups); other platforms and advanced constructs (backreferences, lookarounds, recursion, conditionals, verbs) use the VM automatically.
+3. **Wider differential testing.** Extend the random pattern generator with recursion, conditionals, backtracking verbs, `\p{Script}`, `\X` and branch reset groups, and run the tests under ASan/UBSan in addition to Valgrind.
 
 ## License
 

@@ -1,6 +1,6 @@
 SUBDIRS = src examples tests
 ACLOCAL_AMFLAGS = -I m4
-EXTRA_DIST = LICENSE README.md vlcregex.pc.in
+EXTRA_DIST = LICENSE README.md vlcregex.pc.in docs/API.md
 
 pkgconfigdir = $(libdir)/pkgconfig
 pkgconfig_DATA = vlcregex.pc
