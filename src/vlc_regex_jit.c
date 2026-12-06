@@ -1098,11 +1098,13 @@ vlc_jit_prog_t *vlc_jit_compile(const vlc_bytecode_prog_t *prog) {
 static _Thread_local vlc_jit_bt_t tl_jit_bt_stack[256];
 static _Thread_local vlc_jit_call_node_t tl_jit_call_nodes[VLC_JIT_CALL_POOL_CAP];
 
+__attribute__((visibility("hidden")))
 int vlc_jit_exec_ex(const vlc_jit_prog_t *jit, const vlc_bytecode_prog_t *prog,
                     const uint8_t *subject, size_t subject_len, size_t init_sp,
                     bool search_mode, size_t *ovector, size_t ovector_size,
                     size_t *out_skip_to, bool *out_commit_abort);
 
+__attribute__((visibility("hidden")))
 int vlc_jit_exec_ex(const vlc_jit_prog_t *jit, const vlc_bytecode_prog_t *prog,
                     const uint8_t *subject, size_t subject_len, size_t init_sp,
                     bool search_mode, size_t *ovector, size_t ovector_size,

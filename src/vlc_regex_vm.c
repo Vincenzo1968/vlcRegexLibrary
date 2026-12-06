@@ -833,6 +833,7 @@ static bool ci_prefix_eq(const uint8_t *s, const uint8_t *p, size_t n) {
     }
     return true;
 }
+__attribute__((visibility("hidden")))
 extern int vlc_jit_exec_ex(const vlc_jit_prog_t *jit, const vlc_bytecode_prog_t *prog,
                            const uint8_t *subject, size_t subject_len, size_t init_sp,
                            bool search_mode, size_t *ovector, size_t ovector_size,
