@@ -1181,6 +1181,15 @@ int vlc_jit_exec_ex(const vlc_jit_prog_t *jit, const vlc_bytecode_prog_t *prog,
             const uint8_t *bm = jit->bm_tab;
             while (pos < subject_len && !bm[subject[pos]]) pos++;
             if (pos >= subject_len) return VLC_MATCH_NOMATCH;
+        } else if (search_mode && lead_tab && pos < subject_len) {
+            /* has_lead_plus_skip: il primo op consumante e' CLASS_PLUS(min_r>=1),
+             * quindi pos deve stare su un char della classe. I char con
+             * lead_tab==0 sono definitivamente fuori: skip senza chiamare il JIT.
+             * Risparmia una chiamata sprecata per ogni separatore (spazio, \n, ...)
+             * su pattern come \b\w+\b, \w+ing\b, [A-Za-z]+, [^ ]+, email.
+             * lead_tab==2 (UTF-8 potenzialmente dentro) NON viene skippato. */
+            while (pos < subject_len && lead_tab[subject[pos]] == 0) pos++;
+            if (pos >= subject_len) return VLC_MATCH_NOMATCH;
         }
         if (pos < subject_len && (subject[pos] & 0xC0u) == 0x80u) { pos++; continue; }
         if (used_slots == 2) {
