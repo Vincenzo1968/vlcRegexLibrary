@@ -938,61 +938,101 @@ static int vlc_vm_exec_internal(const vlc_bytecode_prog_t *prog,
         return VLC_MATCH_OK;
     }
 
-    // Direct fast-path for repeated single-atom patterns: SAVE 0 -> CHAR_PLUS|CLASS_PLUS -> SAVE 1 -> MATCH */
+    // Direct fast-path for repeated single-atom patterns:
+    // SAVE 0 -> [WORD_BOUNDARY ->] CHAR_PLUS|CLASS_PLUS -> [WORD_BOUNDARY ->] SAVE 1 -> MATCH
     if (exec_flags == 0 && !prog->has_ci &&
-        prog->code_len == 4 &&
-        prog->code[0].op == VLC_OP_SAVE && prog->code[0].slot == 0 &&
-        prog->code[2].op == VLC_OP_SAVE && prog->code[2].slot == 1 &&
-        prog->code[3].op == VLC_OP_MATCH) {
-        const vlc_insn_t *in = &prog->code[1];
-        size_t min_r = (size_t)in->slot;
-        if (in->op == VLC_OP_CHAR_PLUS) {
-            uint8_t ch = in->ch;
-            size_t pos = start_offset;
-            while (pos < subject_len) {
-                const uint8_t *hit = memchr(subject + pos, (int)ch, subject_len - pos);
-                if (!hit) return VLC_MATCH_NOMATCH;
-                size_t s0 = (size_t)(hit - subject);
-                size_t s1 = s0 + 1;
-                while (s1 < subject_len && subject[s1] == ch) s1++;
-                if (s1 - s0 >= min_r) {
-                    if (ovector_size > 0) ovector[0] = s0;
-                    if (ovector_size > 1) ovector[1] = s1;
-                    for (size_t k = 2; k < ovector_size; k++) ovector[k] = (size_t)-1;
-                    return VLC_MATCH_OK;
-                }
-                pos = s1;
-            }
-            return VLC_MATCH_NOMATCH;
-        } else if (in->op == VLC_OP_CLASS_PLUS && in->class_id < prog->classes_len) {
-            const vlc_char_class_t *cc = &prog->classes[in->class_id];
-            size_t pos = start_offset;
-            const uint8_t *tab = cc->tab;
-            while (pos < subject_len) {
-                size_t n;
-                /* find the first character of the class */
+        (prog->code_len == 4 || prog->code_len == 6) &&
+        prog->code[0].op == VLC_OP_SAVE && prog->code[0].slot == 0) {
+        
+        bool has_wb = (prog->code_len == 6);
+        size_t idx_plus = has_wb ? 2 : 1;
+        size_t idx_save = has_wb ? 4 : 2;
+        size_t idx_match = has_wb ? 5 : 3;
+
+        if ((!has_wb || (prog->code[1].op == VLC_OP_WORD_BOUNDARY && prog->code[1].ch == 'b' && prog->code[3].op == VLC_OP_WORD_BOUNDARY && prog->code[3].ch == 'b')) &&
+            prog->code[idx_save].op == VLC_OP_SAVE && prog->code[idx_save].slot == 1 &&
+            prog->code[idx_match].op == VLC_OP_MATCH) {
+            
+            const vlc_insn_t *in = &prog->code[idx_plus];
+            size_t min_r = (size_t)in->slot;
+            if (in->op == VLC_OP_CHAR_PLUS) {
+                uint8_t ch = in->ch;
+                size_t pos = start_offset;
                 while (pos < subject_len) {
-                    uint8_t t = tab[subject[pos]];
-                    if (t == 1) break;
-                    if (t == 2 && class_step(cc, subject, subject_len, pos, false) != 0) break;
-                    pos++;
+                    const uint8_t *hit = memchr(subject + pos, (int)ch, subject_len - pos);
+                    if (!hit) return VLC_MATCH_NOMATCH;
+                    size_t s0 = (size_t)(hit - subject);
+                    
+                    if (has_wb && s0 > 0 && subject[s0 - 1] == ch) {
+                        size_t s1 = s0 + 1;
+                        while (s1 < subject_len && subject[s1] == ch) s1++;
+                        pos = s1;
+                        continue;
+                    }
+
+                    size_t s1 = s0 + 1;
+                    while (s1 < subject_len && subject[s1] == ch) s1++;
+                    if (s1 - s0 >= min_r) {
+                        if (ovector_size > 0) ovector[0] = s0;
+                        if (ovector_size > 1) ovector[1] = s1;
+                        for (size_t k = 2; k < ovector_size; k++) ovector[k] = (size_t)-1;
+                        return VLC_MATCH_OK;
+                    }
+                    pos = s1;
                 }
-                if (pos >= subject_len) return VLC_MATCH_NOMATCH;
-                size_t s0 = pos, cnt = 0;
+                return VLC_MATCH_NOMATCH;
+            } else if (in->op == VLC_OP_CLASS_PLUS && in->class_id < prog->classes_len) {
+                const vlc_char_class_t *cc = &prog->classes[in->class_id];
+                size_t pos = start_offset;
+                const uint8_t *tab = cc->tab;
                 while (pos < subject_len) {
-                    uint8_t t = tab[subject[pos]];
-                    if (t == 1) { pos++; cnt++; }
-                    else if (t == 2 && (n = class_step(cc, subject, subject_len, pos, false)) != 0) { pos += n; cnt++; }
-                    else break;
+                    size_t n;
+                    /* find the first character of the class */
+                    while (pos < subject_len) {
+                        uint8_t t = tab[subject[pos]];
+                        if (t == 1) break;
+                        if (t == 2 && class_step(cc, subject, subject_len, pos, false) != 0) break;
+                        pos++;
+                    }
+                    if (pos >= subject_len) return VLC_MATCH_NOMATCH;
+                    
+                    bool prev_is_word = false;
+                    if (pos > 0) {
+                        if (subject[pos - 1] < 0x80) {
+                            prev_is_word = (tab[subject[pos - 1]] != 0);
+                        } else {
+                            /* UTF-8 safe boundary check: back up to the start of the previous character. */
+                            size_t p = pos - 1;
+                            while (p > 0 && (subject[p] & 0xC0) == 0x80) p--;
+                            prev_is_word = (class_step(cc, subject, subject_len, p, false) != 0);
+                        }
+                    }
+                    if (has_wb && prev_is_word) {
+                        while (pos < subject_len) {
+                            uint8_t t = tab[subject[pos]];
+                            if (t == 1) pos++;
+                            else if (t == 2 && (n = class_step(cc, subject, subject_len, pos, false)) != 0) pos += n;
+                            else break;
+                        }
+                        continue;
+                    }
+
+                    size_t s0 = pos, cnt = 0;
+                    while (pos < subject_len) {
+                        uint8_t t = tab[subject[pos]];
+                        if (t == 1) { pos++; cnt++; }
+                        else if (t == 2 && (n = class_step(cc, subject, subject_len, pos, false)) != 0) { pos += n; cnt++; }
+                        else break;
+                    }
+                    if (cnt >= min_r) {
+                        if (ovector_size > 0) ovector[0] = s0;
+                        if (ovector_size > 1) ovector[1] = pos;
+                        for (size_t k = 2; k < ovector_size; k++) ovector[k] = (size_t)-1;
+                        return VLC_MATCH_OK;
+                    }
                 }
-                if (cnt >= min_r) {
-                    if (ovector_size > 0) ovector[0] = s0;
-                    if (ovector_size > 1) ovector[1] = pos;
-                    for (size_t k = 2; k < ovector_size; k++) ovector[k] = (size_t)-1;
-                    return VLC_MATCH_OK;
-                }
+                return VLC_MATCH_NOMATCH;
             }
-            return VLC_MATCH_NOMATCH;
         }
     }
 
