@@ -1,5 +1,11 @@
 # vlcRegexLibrary
 
+[![Release](https://shields.io)](https://github.com)
+[![License: GPL v3](https://shields.io)](https://gnu.org)
+[![Language: C](https://shields.io)](https://github.com)
+[![Platform](https://shields.io)](#windows-mingw-w64)
+[![Build and Test](https://github.com)](https://github.com)
+
 **vlcRegexLibrary** (`libvlcregex`) is a fast, lightweight, and memory-safe C library designed to parse PCRE-like regular expressions into a structured Abstract Syntax Tree (AST), compile them into bytecode, and execute matches on an optimized backtracking Virtual Machine (VM).
 
 Built with **Flex**, **Bison**, and **GNU Autotools / Libtool**, it compiles into both shared (`.so`) and static (`.a`) libraries with zero external runtime dependencies.
