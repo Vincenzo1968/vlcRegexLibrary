@@ -459,7 +459,18 @@ static uint32_t add_char_class_r(vlc_bytecode_prog_t *p, const uint8_t bits[32],
         memcpy(rr, g->r, (size_t)nr * 2u * sizeof(uint32_t));
         c->ranges = rr; c->nranges = nr;
     }
-    if (np > 0) { memcpy(c->uprops, g->p, (size_t)np * sizeof(int)); c->nuprops = np; }
+    if (np > 0) {
+        memcpy(c->uprops, g->p, (size_t)np * sizeof(int)); c->nuprops = np;
+        for (int b = 0; b < 0x80; b++) {
+            bool in = ((c->bits[b >> 3] >> (b & 7)) & 1) != 0;
+            for (uint32_t k = 0; !in && k < np; k++) if (unicode_prop_match(c->uprops[k], (uint32_t)b)) in = true;
+            c->tab[b] = (uint8_t)(in != negated);
+            int l = b | 0x20, o = b ^ 0x20;
+            bool in_ci = in || (l >= 'a' && l <= 'z' && (((c->bits[o >> 3] >> (o & 7)) & 1) != 0));
+            for (uint32_t k = 0; !in_ci && l >= 'a' && l <= 'z' && k < np; k++) if (unicode_prop_match(c->uprops[k], (uint32_t)o)) in_ci = true;
+            c->ci_tab[b] = (uint8_t)(in_ci != negated);
+        }
+    }
     return id;
 }
 
@@ -1034,7 +1045,7 @@ vlc_bytecode_prog_t *vlc_regex_compile_ast_flags(AstArena *arena, const nodeType
     if (!arena || !ast_root) return NULL;
     vlc_bytecode_prog_t *prog = arenaAlloc(arena, sizeof(vlc_bytecode_prog_t));
     if (!prog) return NULL;
-    memset(prog, 0, sizeof(*prog)); prog->arena = arena; prog->ast_root = ast_root; prog->capture_count = capture_count; prog->named_groups = named_groups; prog->named_group_count = named_group_count; prog->initial_flags = initial_flags;
+    memset(prog, 0, sizeof(*prog)); prog->arena = arena; prog->ast_root = ast_root; prog->capture_count = capture_count; prog->named_groups = named_groups; prog->named_group_count = named_group_count; prog->initial_flags = initial_flags; prog->step_limit = VLCREGEX_DEFAULT_STEP_LIMIT;
     analyze_prefix(prog, ast_root);
     if (prog->initial_flags & 1u) prog->case_insensitive = true;
     if (prog->initial_flags & 2u) prog->flags_sm |= 2u;

@@ -29,9 +29,6 @@
 
 #include "vlcregex.h"
 
-#ifndef VLC_VM_MAX_BACKTRACK_STEPS
-#define VLC_VM_MAX_BACKTRACK_STEPS 10000000u
-#endif
 
 static bool class_matches_byte(const vlc_char_class_t *cls, uint8_t b);
 
@@ -193,6 +190,8 @@ static int run_from_pos_ex(const vlc_bytecode_prog_t *prog,
                            size_t *ovector,
                            size_t ovector_size,
                            uint32_t exec_flags,
+                           uint64_t *io_steps,
+                           uint64_t step_limit,
                            size_t *out_skip_to,
                            bool *out_commit_abort);
 
@@ -217,6 +216,8 @@ static int run_from_pos_ex(const vlc_bytecode_prog_t *prog,
                            size_t *ovector,
                            size_t ovector_size,
                            uint32_t exec_flags,
+                           uint64_t *io_steps,
+                           uint64_t step_limit,
                            size_t *out_skip_to,
                            bool *out_commit_abort) {
     size_t stack_cap = 256;
@@ -249,15 +250,16 @@ static int run_from_pos_ex(const vlc_bytecode_prog_t *prog,
 
     size_t pc = 0;
     size_t sp = init_sp;
-    uint32_t steps = 0;
+    uint64_t steps = io_steps ? *io_steps : 0;
 
     while (pc < prog->code_len) {
-        if (++steps > VLC_VM_MAX_BACKTRACK_STEPS) {
+        if (step_limit > 0 && ++steps > step_limit) {
+            if (io_steps) *io_steps = steps;
             while (call_depth > 0) free(call_stack[--call_depth].saved_slots);
             free_bt_stack_ex(stack, stack_top, pool_buf, pool_buf + 256 * 16);
             if (stack_heap) free(stack);
             if (slots_heap) free(slots);
-            return VLC_MATCH_ERROR;
+            return VLC_MATCH_STEP_LIMIT;
         }
 
         const vlc_insn_t *in = &prog->code[pc];
@@ -723,6 +725,7 @@ static int run_from_pos_ex(const vlc_bytecode_prog_t *prog,
                     free_bt_stack_ex(stack, stack_top, pool_buf, pool_buf + 256 * 16);
                     if (stack_heap) free(stack);
                     if (slots_heap) free(slots);
+                    if (io_steps) *io_steps = steps;
                     return VLC_MATCH_OK;
                 }
                 free_bt_stack_ex(stack, stack_top, pool_buf, pool_buf + 256 * 16);
@@ -744,6 +747,7 @@ static int run_from_pos_ex(const vlc_bytecode_prog_t *prog,
                 free_bt_stack_ex(stack, stack_top, pool_buf, pool_buf + 256 * 16);
                 if (stack_heap) free(stack);
                 if (slots_heap) free(slots);
+                if (io_steps) *io_steps = steps;
                 return VLC_MATCH_OK;
 
             default:
@@ -761,6 +765,7 @@ static int run_from_pos_ex(const vlc_bytecode_prog_t *prog,
             while (call_depth > 0) free(call_stack[--call_depth].saved_slots);
             if (stack_heap) free(stack);
             if (slots_heap) free(slots);
+            if (io_steps) *io_steps = steps;
             return VLC_MATCH_NOMATCH;
         }
         vlc_bt_frame_t f = stack[--stack_top];
@@ -798,6 +803,7 @@ static int run_from_pos_ex(const vlc_bytecode_prog_t *prog,
     free_bt_stack_ex(stack, stack_top, pool_buf, pool_buf + 256 * 16);
     if (stack_heap) free(stack);
     if (slots_heap) free(slots);
+    if (io_steps) *io_steps = steps;
     return VLC_MATCH_NOMATCH;
 }
 
@@ -985,12 +991,15 @@ static int vlc_vm_exec_internal(const vlc_bytecode_prog_t *prog,
         }
     }
 
-    if (prog->jit && exec_flags == 0 && !prog->needs_ast_fallback && !prog->has_literal_prefix) {
+    bool custom_step_limit = (prog->step_limit != 0 && prog->step_limit != VLCREGEX_DEFAULT_STEP_LIMIT);
+    if (prog->jit && !custom_step_limit && exec_flags == 0 && !prog->needs_ast_fallback && !prog->has_literal_prefix) {
         bool can_search = !prog->starts_bos;
         int rc = vlc_jit_exec((const vlc_jit_prog_t *)prog->jit, prog, subject, subject_len, start_offset, can_search, ovector, ovector_size);
         if (rc != -2) return rc;
     }
 
+    uint64_t total_steps = 0;
+    const uint64_t step_limit = prog->step_limit;
     size_t pos = start_offset;
     while (pos <= subject_len) {
         /* With VLCREGEX_ANCHORED the match must start exactly at start_offset: no skipping ahead. */
@@ -1014,13 +1023,16 @@ static int vlc_vm_exec_internal(const vlc_bytecode_prog_t *prog,
         size_t skip_to = (size_t)-1;
         bool commit_abort = false;
         int rc = -2;
-        if (prog->jit && exec_flags == 0) {
+        if (prog->jit && !custom_step_limit && exec_flags == 0) {
             bool can_search = (!prog->starts_bos && !prog->has_literal_prefix);
             rc = vlc_jit_exec((const vlc_jit_prog_t *)prog->jit, prog, subject, subject_len, pos, can_search, use_ov, use_ov_sz);
             if (can_search && rc == VLC_MATCH_NOMATCH) return VLC_MATCH_NOMATCH;
         }
         if (rc == -2) {
-            rc = run_from_pos_ex(prog, subject, subject_len, pos, use_ov, use_ov_sz, exec_flags, &skip_to, &commit_abort);
+            if (step_limit > 0 && total_steps >= step_limit) {
+                return VLC_MATCH_STEP_LIMIT;
+            }
+            rc = run_from_pos_ex(prog, subject, subject_len, pos, use_ov, use_ov_sz, exec_flags, &total_steps, step_limit, &skip_to, &commit_abort);
         }
         if (rc == VLC_MATCH_OK && (exec_flags & VLCREGEX_NOTEMPTY) && use_ov[0] == use_ov[1]) {
             rc = VLC_MATCH_NOMATCH;
@@ -1100,7 +1112,7 @@ int vlcregex_find_all(const vlcregex_t *re, const char *subject, size_t subject_
     int count = 0; size_t pos = start_offset; uint32_t cur_flags = exec_flags;
     while (pos <= subject_len) {
         int rc = vlc_vm_exec_opts(re->prog, (const uint8_t *)subject, subject_len, pos, cur_flags, ov, ov_sz);
-        if (rc == VLC_MATCH_ERROR) { if (ov_heap) free(ov); return VLC_MATCH_ERROR; }
+        if (rc < 0) { if (ov_heap) free(ov); return rc; }
         if (rc == VLC_MATCH_NOMATCH) {
             if ((cur_flags & VLCREGEX_NOTEMPTY) && !(exec_flags & VLCREGEX_NOTEMPTY) && pos < subject_len) { cur_flags = exec_flags; pos = next_utf8_boundary((const uint8_t *)subject, subject_len, pos); continue; }
             break;
@@ -1150,7 +1162,7 @@ char *vlcregex_replace(const vlcregex_t *re, const char *subject, size_t subject
     char *res = NULL; size_t rlen = 0, rcap = 0, last_emit = 0, pos = 0; uint32_t cur_flags = exec_flags;
     while (pos <= subject_len) {
         int rc = vlc_vm_exec_opts(re->prog, (const uint8_t *)subject, subject_len, pos, cur_flags, ov, ov_sz);
-        if (rc == VLC_MATCH_ERROR) { free(res); if (ov_heap) free(ov); return NULL; }
+        if (rc < 0) { free(res); if (ov_heap) free(ov); return NULL; }
         if (rc == VLC_MATCH_NOMATCH) {
             if ((cur_flags & VLCREGEX_NOTEMPTY) && !(exec_flags & VLCREGEX_NOTEMPTY) && pos < subject_len) { cur_flags = exec_flags; pos = next_utf8_boundary((const uint8_t *)subject, subject_len, pos); continue; }
             break;
@@ -1193,6 +1205,14 @@ char *vlcregex_replace(const vlcregex_t *re, const char *subject, size_t subject
     if (!buf_append(&res, &rlen, &rcap, subject + last_emit, subject_len - last_emit)) { free(res); if (ov_heap) free(ov); return NULL; }
     if (!res && !(res = malloc(1))) { if (ov_heap) free(ov); return NULL; }
     res[rlen] = '\0'; if (out_len) *out_len = rlen; if (ov_heap) free(ov); return res;
+}
+
+void vlcregex_set_step_limit(vlcregex_t *re, uint64_t max_steps) {
+    if (re && re->prog) re->prog->step_limit = max_steps;
+}
+
+uint64_t vlcregex_get_step_limit(const vlcregex_t *re) {
+    return (re && re->prog) ? re->prog->step_limit : 0;
 }
 
 int vlcregex_capture_count(const vlcregex_t *re) { return re ? re->ast.groupCount : -1; }

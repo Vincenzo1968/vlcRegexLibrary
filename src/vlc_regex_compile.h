@@ -151,6 +151,7 @@ typedef struct {
     int32_t *group_entry;
     bool needs_ast_fallback;
     uint32_t initial_flags;
+    uint64_t step_limit;
     bool compile_error;
     void *jit;
 } vlc_bytecode_prog_t;

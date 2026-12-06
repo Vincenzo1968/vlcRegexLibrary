@@ -1,0 +1,10 @@
+prefix=@prefix@
+exec_prefix=@exec_prefix@
+libdir=@libdir@
+includedir=@includedir@
+
+Name: vlcRegexLibrary
+Description: Fast UTF-8 regular expression engine with bytecode VM and x86_64 JIT
+Version: @PACKAGE_VERSION@
+Libs: -L${libdir} -lvlcregex
+Cflags: -I${includedir}

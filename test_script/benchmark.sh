@@ -11,8 +11,9 @@ elif command -v bench_vlcregex >/dev/null 2>&1; then
     BENCH="$(command -v bench_vlcregex)"
 else
     echo "Compiling standalone benchmark in /tmp..."
-    gcc -Wall -Wextra -O3 -I/usr/local/include "$ROOT_DIR/examples/bench_vlcregex.c" \
-        -L/usr/local/lib -lvlcregex -o /tmp/bench_vlcregex
+    gcc -Wall -Wextra -O3 -I"$ROOT_DIR/include" "$ROOT_DIR/examples/bench_vlcregex.c" \
+        -L"$ROOT_DIR/src/.libs" -Wl,-rpath,"$ROOT_DIR/src/.libs" \
+        -lvlcregex -o /tmp/bench_vlcregex
     BENCH="/tmp/bench_vlcregex"
     trap 'rm -f /tmp/bench_vlcregex' EXIT
 fi

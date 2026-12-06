@@ -25,7 +25,7 @@
 /*
  * vlcRegexLibrary - single public header.
  *
- * Include only this file:   #include <vlcregex.h>
+ * Include only this file:   #include <vlcregex/vlcregex.h>
  *
  *   1. High-level API   compile a pattern, match, find_all, replace
  *   2. Front-end        parser (pattern -> AST) and bytecode compiler
@@ -64,11 +64,16 @@ typedef enum {
     VLCREGEX_NOTEMPTY  = 1u << 4  /* reject zero-length matches */
 } vlcregex_flags_t;
 
+/* Default maximum number of VM steps before aborting with VLC_MATCH_STEP_LIMIT.
+ * Pass 0 to vlcregex_set_step_limit() to disable the limit. */
+#define VLCREGEX_DEFAULT_STEP_LIMIT 10000000ULL
+
 /* Return codes of the exec functions */
 typedef enum {
     VLC_MATCH_NOMATCH = 0,
     VLC_MATCH_OK = 1,
-    VLC_MATCH_ERROR = -1
+    VLC_MATCH_ERROR = -1,
+    VLC_MATCH_STEP_LIMIT = -2
 } vlc_match_status_t;
 
 typedef struct vlcregex vlcregex_t;
@@ -118,6 +123,10 @@ char *vlcregex_replace(const vlcregex_t *re,
                        uint32_t exec_flags,
                        bool replace_all,
                        size_t *out_len);
+
+void vlcregex_set_step_limit(vlcregex_t *re, uint64_t max_steps);
+
+uint64_t vlcregex_get_step_limit(const vlcregex_t *re);
 
 int vlcregex_capture_count(const vlcregex_t *re);
 

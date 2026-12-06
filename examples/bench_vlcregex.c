@@ -2,7 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include <vlcregex.h>
+#include <vlcregex/vlcregex.h>
 
 static double now_ms(void)
 {

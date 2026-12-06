@@ -10,7 +10,8 @@ typedef struct {
     uint8_t *pc_addr;
     size_t sp;
     size_t range_min;
-    size_t slots[16];
+    #define VLC_JIT_MAX_SLOTS 64
+    size_t slots[VLC_JIT_MAX_SLOTS];
 } vlc_jit_bt_t;
 
 typedef int64_t (*vlc_jit_entry_t)(const uint8_t *subject, size_t len, size_t sp,
@@ -37,6 +38,8 @@ static void patch_rel32(jit_buf_t *b, size_t disp_off, size_t target_off) {
     int32_t rel = (int32_t)((intptr_t)target_off - (intptr_t)(disp_off + 4));
     memcpy(b->buf + disp_off, &rel, 4);
 }
+static size_t jit_any_u8(const uint8_t *s,size_t l,size_t p,bool d){uint8_t b=s[p];if(b<0x80u)return(b==10&&!d)?0:1;size_t n;uint32_t c,m;if(b>=0xC2u&&b<=0xDFu){n=2;c=b&31;m=0x80u;}else if((b&0xF0u)==0xE0u){n=3;c=b&15;m=0x800u;}else if(b>=0xF0u&&b<=0xF4u){n=4;c=b&7;m=0x10000u;}else return 0;if(l-p<n)return 0;for(size_t i=1;i<n;i++){uint8_t x=s[p+i];if((x&0xC0u)!=0x80u)return 0;c=(c<<6)|(x&63);}return(c<m||c>0x10FFFFu||(c>=0xD800u&&c<=0xDFFFu))?0:n;}
+static void emit_any_u8(jit_buf_t *b,bool d){uint8_t p[]={0x51,0x52,0x56,0x41,0x50,0x41,0x51,0x41,0x52,0x41,0x53,0x48,0x83,0xEC,8,0x4C,0x89,0xE7,0x4C,0x89,0xEE,0x48,0x89,0xDA,0xB9};for(size_t i=0;i<sizeof(p);i++)emit_b(b,p[i]);emit_u32(b,d?1:0);emit_b(b,0x48);emit_b(b,0xB8);emit_u64(b,(uint64_t)(uintptr_t)jit_any_u8);uint8_t q[]={0xFF,0xD0,0x48,0x83,0xC4,8,0x41,0x5B,0x41,0x5A,0x41,0x59,0x41,0x58,0x5E,0x5A,0x59};for(size_t i=0;i<sizeof(q);i++)emit_b(b,q[i]);}
 extern size_t vlc_class_step_utf8(const vlc_char_class_t *cc, const uint8_t *s, size_t len, size_t sp, bool ci);
 
 static void emit_call_class_utf8(jit_buf_t *b, const vlc_char_class_t *cc, bool ci) {
@@ -68,22 +71,19 @@ static void emit_call_class_utf8(jit_buf_t *b, const vlc_char_class_t *cc, bool 
 }
 
 static bool jit_supported(const vlc_bytecode_prog_t *prog) {
-    if (!prog || prog->needs_ast_fallback || prog->code_len == 0 || prog->capture_count > 7) return false;
-    for (size_t i = 0; i < prog->classes_len; i++) {
-        if (prog->classes[i].nuprops > 0) return false;
-    }
-    for (size_t i = 0; i < prog->code_len; i++) {
+    if (!prog || prog->needs_ast_fallback || prog->code_len == 0 || prog->capture_count > 31) return false;
+        for (size_t i = 0; i < prog->code_len; i++) {
         vlc_op_t op = prog->code[i].op;
 
         switch (op) {
             case VLC_OP_NOP: case VLC_OP_CHAR: case VLC_OP_ANY: case VLC_OP_CLASS:
-            case VLC_OP_CHAR_PLUS: case VLC_OP_CLASS_PLUS:
-            case VLC_OP_CHAR_STAR: case VLC_OP_CLASS_STAR:
+            case VLC_OP_CHAR_PLUS: case VLC_OP_CLASS_PLUS: case VLC_OP_ANY_PLUS:
+            case VLC_OP_CHAR_STAR: case VLC_OP_CLASS_STAR: case VLC_OP_ANY_STAR:
             case VLC_OP_CHAR_REPEAT: case VLC_OP_CLASS_REPEAT:
             case VLC_OP_JUMP: case VLC_OP_SPLIT: case VLC_OP_SAVE:
             case VLC_OP_ANCHOR_BOS: case VLC_OP_ANCHOR_EOS: case VLC_OP_ANCHOR_EOS_NL:
             case VLC_OP_ANCHOR_BOL: case VLC_OP_ANCHOR_EOL:
-            case VLC_OP_WORD_BOUNDARY: case VLC_OP_MATCH: case VLC_OP_RETURN:
+            case VLC_OP_WORD_BOUNDARY: case VLC_OP_MATCH: case VLC_OP_RETURN: case VLC_OP_CODE_UNIT: case VLC_OP_BT_SAVE: case VLC_OP_BT_CUT:
                 break;
 
             default:
@@ -117,15 +117,15 @@ vlc_jit_prog_t *vlc_jit_compile(const vlc_bytecode_prog_t *prog) {
      * not all 16: this is the dominant backtrack-frame cost for patterns
      * with few or no captures (e.g. \w+ing\b, \b\w+\b). */
     size_t nslots = 2 * ((size_t)prog->capture_count + 1);
-    if (nslots > 16) nslots = 16;
+    if (nslots > VLC_JIT_MAX_SLOTS) nslots = VLC_JIT_MAX_SLOTS;
 
     /* Prologue: push rbx,r12,r13,r14,r15; sub rsp, 24; save r8(bt_base), r9(bt_end) */
     emit_b(&b, 0x53); emit_b(&b, 0x41); emit_b(&b, 0x54); emit_b(&b, 0x41); emit_b(&b, 0x55);
     emit_b(&b, 0x41); emit_b(&b, 0x56); emit_b(&b, 0x41); emit_b(&b, 0x57);
-    emit_b(&b, 0x48); emit_b(&b, 0x83); emit_b(&b, 0xEC); emit_b(&b, 0x18);
+    emit_b(&b, 0x48); emit_b(&b, 0x81); emit_b(&b, 0xEC); emit_u32(&b, 536u);
     emit_b(&b, 0x4C); emit_b(&b, 0x89); emit_b(&b, 0x04); emit_b(&b, 0x24);
     emit_b(&b, 0x4C); emit_b(&b, 0x89); emit_b(&b, 0x4C); emit_b(&b, 0x24); emit_b(&b, 0x08);
-    emit_b(&b, 0x48); emit_b(&b, 0x8B); emit_b(&b, 0x44); emit_b(&b, 0x24); emit_b(&b, 0x48);
+    emit_b(&b, 0x48); emit_b(&b, 0x8B); emit_b(&b, 0x84); emit_b(&b, 0x24); emit_u32(&b, 584u);
     emit_b(&b, 0x48); emit_b(&b, 0x89); emit_b(&b, 0x44); emit_b(&b, 0x24); emit_b(&b, 0x10);
     emit_b(&b, 0x49); emit_b(&b, 0x89); emit_b(&b, 0xFC);
     emit_b(&b, 0x49); emit_b(&b, 0x89); emit_b(&b, 0xF5);
@@ -135,7 +135,7 @@ vlc_jit_prog_t *vlc_jit_compile(const vlc_bytecode_prog_t *prog) {
     emit_b(&b, 0xE9); size_t entry_jmp = b.len; emit_u32(&b, 0);
 
     size_t epilogue_off = b.len;
-    emit_b(&b, 0x48); emit_b(&b, 0x83); emit_b(&b, 0xC4); emit_b(&b, 0x18);
+    emit_b(&b, 0x48); emit_b(&b, 0x81); emit_b(&b, 0xC4); emit_u32(&b, 536u);
     emit_b(&b, 0x41); emit_b(&b, 0x5F); emit_b(&b, 0x41); emit_b(&b, 0x5E);
     emit_b(&b, 0x41); emit_b(&b, 0x5D); emit_b(&b, 0x41); emit_b(&b, 0x5C);
     emit_b(&b, 0x5B); emit_b(&b, 0xC3);
@@ -232,9 +232,12 @@ vlc_jit_prog_t *vlc_jit_compile(const vlc_bytecode_prog_t *prog) {
         bool dotall = (in->flags & 2) != 0;
 
         switch (in->op) {
-            case VLC_OP_NOP: case VLC_OP_RETURN: break;  /* RETURN: call_depth always 0 in JIT (CALL unsupported) */
+            case VLC_OP_NOP: case VLC_OP_RETURN: break;
+            case VLC_OP_CODE_UNIT: emit_b(&b,0x4C);emit_b(&b,0x39);emit_b(&b,0xEB);emit_b(&b,0x0F);emit_b(&b,0x83);fixups[nfix++]=(fixup_t){b.len,(size_t)-1};emit_u32(&b,0);emit_b(&b,0x48);emit_b(&b,0xFF);emit_b(&b,0xC3);break;
+            case VLC_OP_BT_SAVE: if(in->slot>=VLC_MAX_BT_MARKS){emit_b(&b,0xE9);fixups[nfix++]=(fixup_t){b.len,(size_t)-1};emit_u32(&b,0);}else{emit_b(&b,0x4C);emit_b(&b,0x89);emit_b(&b,0xBC);emit_b(&b,0x24);emit_u32(&b,24u+in->slot*8u);}break;
+            case VLC_OP_BT_CUT: if(in->slot<VLC_MAX_BT_MARKS){emit_b(&b,0x4C);emit_b(&b,0x8B);emit_b(&b,0xBC);emit_b(&b,0x24);emit_u32(&b,24u+in->slot*8u);}break;  /* RETURN: call_depth always 0 in JIT (CALL unsupported) */
             case VLC_OP_SAVE:
-                if (in->slot < 16) {
+                if (in->slot < VLC_JIT_MAX_SLOTS) {
                     emit_b(&b, 0x49); emit_b(&b, 0x89); emit_b(&b, 0x9E); emit_u32(&b, in->slot * 8u); /* mov [r14+slot*8], rbx */
                 }
                 break;
@@ -344,6 +347,7 @@ vlc_jit_prog_t *vlc_jit_compile(const vlc_bytecode_prog_t *prog) {
             case VLC_OP_CHAR_PLUS: case VLC_OP_CHAR_STAR: case VLC_OP_CHAR_REPEAT:
             case VLC_OP_CLASS_PLUS: case VLC_OP_CLASS_STAR: case VLC_OP_CLASS_REPEAT: {
                 bool is_cls = (in->op == VLC_OP_CLASS_PLUS || in->op == VLC_OP_CLASS_STAR || in->op == VLC_OP_CLASS_REPEAT);
+                bool is_any = (in->op == VLC_OP_ANY_PLUS || in->op == VLC_OP_ANY_STAR);
                 size_t min_r = (in->op == VLC_OP_CHAR_REPEAT || in->op == VLC_OP_CLASS_REPEAT) ? (in->slot >> 16) : in->slot;
                 size_t max_r = (in->op == VLC_OP_CHAR_REPEAT || in->op == VLC_OP_CLASS_REPEAT) ? (in->slot & 0xFFFFu) : (size_t)-1;
                 const uint8_t *tab = is_cls ? (ci ? prog->classes[in->class_id].ci_tab : prog->classes[in->class_id].tab) : NULL;
@@ -363,7 +367,15 @@ vlc_jit_prog_t *vlc_jit_compile(const vlc_bytecode_prog_t *prog) {
                 emit_b(&b, 0x4C); emit_b(&b, 0x39); emit_b(&b, 0xEB); /* cmp rbx, r13 */
                 emit_b(&b, 0x73); size_t j_eos = b.len; emit_b(&b, 0);
                 emit_b(&b, 0x41); emit_b(&b, 0x0F); emit_b(&b, 0xB6); emit_b(&b, 0x04); emit_b(&b, 0x1C); /* movzx eax, [r12+rbx] */
-                if (is_cls) {
+                if (is_any) {
+                    bool endc=(pc+2<prog->code_len&&prog->code[pc+1].op==VLC_OP_SAVE&&prog->code[pc+1].slot==1&&prog->code[pc+2].op==VLC_OP_MATCH), inl=((in->flags&4)||endc);
+                    emit_b(&b,0x3C);emit_b(&b,0x80);size_t ju=0,jn=0;
+                    if(inl){emit_b(&b,0x0F);emit_b(&b,0x83);ju=b.len;emit_u32(&b,0);}else{emit_b(&b,0x0F);emit_b(&b,0x83);fixups[nfix++]=(fixup_t){b.len,(size_t)-2};emit_u32(&b,0);}
+                    if(!dotall){emit_b(&b,0x3C);emit_b(&b,10);emit_b(&b,0x0F);emit_b(&b,0x84);jn=b.len;emit_u32(&b,0);}
+                    emit_b(&b,0x48);emit_b(&b,0xFF);emit_b(&b,0xC3);emit_b(&b,0x48);emit_b(&b,0xFF);emit_b(&b,0xC1);emit_b(&b,0xE9);emit_u32(&b,(uint32_t)((int32_t)loop_top-(int32_t)(b.len+4)));
+                    if(inl){patch_rel32(&b,ju,b.len);emit_any_u8(&b,dotall);emit_b(&b,0x48);emit_b(&b,0x85);emit_b(&b,0xC0);emit_b(&b,0x74);size_t j2=b.len;emit_b(&b,0);emit_b(&b,0x48);emit_b(&b,0x01);emit_b(&b,0xC3);emit_b(&b,0x48);emit_b(&b,0xFF);emit_b(&b,0xC1);emit_b(&b,0xE9);emit_u32(&b,(uint32_t)((int32_t)loop_top-(int32_t)(b.len+4)));b.buf[j2]=(uint8_t)(b.len-(j2+1));}
+                    if(!dotall)patch_rel32(&b,jn,b.len);
+                } else if (is_cls) {
                     bool at_end_chk = (pc + 2 < prog->code_len && prog->code[pc + 1].op == VLC_OP_SAVE && prog->code[pc + 1].slot == 1 && prog->code[pc + 2].op == VLC_OP_MATCH);
                     bool can_u8_inline = ((in->flags & 0x04) || at_end_chk || max_r == min_r);
                     emit_b(&b, 0x0F); emit_b(&b, 0xB6); emit_b(&b, 0x04); emit_b(&b, 0x06); /* movzx eax, [rsi+rax] */
@@ -492,12 +504,12 @@ int vlc_jit_exec(const vlc_jit_prog_t *jit, const vlc_bytecode_prog_t *prog,
                  const uint8_t *subject, size_t subject_len, size_t init_sp,
                  bool search_mode, size_t *ovector, size_t ovector_size) {
     if (!jit || !jit->fn) return -2;
-    size_t slots[16];
+    size_t slots[VLC_JIT_MAX_SLOTS];
     vlc_jit_bt_t *bt_stack = tl_jit_bt_stack;
     vlc_jit_entry_t fn; memcpy(&fn, &jit->fn, sizeof(fn));
     size_t pos = init_sp;
-    size_t used_slots = prog ? (2 * ((size_t)prog->capture_count + 1)) : 16;
-    if (used_slots > 16) used_slots = 16;
+    size_t used_slots = prog ? (2 * ((size_t)prog->capture_count + 1)) : VLC_JIT_MAX_SLOTS;
+    if (used_slots > VLC_JIT_MAX_SLOTS) used_slots = VLC_JIT_MAX_SLOTS;
     size_t nslots = (ovector_size < used_slots) ? ovector_size : used_slots;
     size_t req_pos = (size_t)-1;
     const uint8_t *lead_tab = NULL;

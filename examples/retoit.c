@@ -23,7 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "vlcregex.h"
+#include <vlcregex/vlcregex.h>
 
 void printUnicodeProperties(int prop, int pos)
 {

@@ -19,7 +19,8 @@ libvlcregex_la_SOURCES = \
 
 libvlcregex_la_LDFLAGS = -version-info 2:0:0
 
-include_HEADERS = \
+vlcregex_includedir = $(includedir)/vlcregex
+vlcregex_include_HEADERS = \
 	vlcregex.h \
 	vlc_regex_jit.h \
 	vlc_regex_parser.h \
@@ -35,4 +36,3 @@ lexer.c lexer.h: lexer.l
 
 parser.c parser.h: parser.y
 	bison -vd -o parser.c parser.y
-

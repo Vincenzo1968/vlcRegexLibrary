@@ -1,7 +1,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-#include "vlcregex.h"
+#include <vlcregex/vlcregex.h>
 #include <stdlib.h>
 
 int main(void)
@@ -217,6 +217,79 @@ int main(void)
         assert(r != NULL);
         assert(vlcregex_exec(r, "c", 1, 0, ov, 8) == VLC_MATCH_OK);
         assert(ov[0] == 1 && ov[1] == 1 && ov[4] == (size_t)-1);
+        vlcregex_free(r);
+    }
+    /* Step limit tests */
+    {
+        RegexError err;
+        size_t ov[4];
+        const char *evil = "^(a+)+\\1b";
+        const char *subj = "aaaaaaaaaaaaaaaaaaaaaaaaaxb";
+        vlcregex_t *r = vlcregex_compile(evil, strlen(evil), &err);
+        assert(r != NULL);
+        assert(vlcregex_get_step_limit(r) == VLCREGEX_DEFAULT_STEP_LIMIT);
+
+        /* Low limit must abort exponential backtracking with VLC_MATCH_STEP_LIMIT */
+        vlcregex_set_step_limit(r, 200);
+        assert(vlcregex_get_step_limit(r) == 200);
+        assert(vlcregex_exec(r, subj, strlen(subj), 0, ov, 4) == VLC_MATCH_STEP_LIMIT);
+        assert(vlcregex_find_all(r, subj, strlen(subj), 0, VLCREGEX_NONE, NULL, NULL) == VLC_MATCH_STEP_LIMIT);
+        size_t rep_len = 0;
+        assert(vlcregex_replace(r, subj, strlen(subj), "x", 1, VLCREGEX_NONE, true, &rep_len) == NULL);
+
+        /* Raising the limit allows a shorter failing input to complete normally */
+        vlcregex_set_step_limit(r, 100000);
+        assert(vlcregex_exec(r, "aaaaaxb", 7, 0, ov, 4) == VLC_MATCH_NOMATCH);
+
+        /* Disabling the limit (0) allows execution without step cap */
+        vlcregex_set_step_limit(r, 0);
+        assert(vlcregex_get_step_limit(r) == 0);
+        assert(vlcregex_exec(r, "aaaaaxb", 7, 0, ov, 4) == VLC_MATCH_NOMATCH);
+        vlcregex_free(r);
+    }
+    /* Extended JIT coverage tests (Unicode property classes, >7 captures, atomic groups, .+, \C) */
+    {
+        RegexError err;
+        size_t ov[32];
+
+        /* 1. Unicode properties inside character classes */
+        vlcregex_t *r = vlcregex_compile("[\\p{Lu}\\p{Ll}]+", 15, &err);
+        assert(r != NULL);
+        assert(vlcregex_exec(r, "123 \xc3\x80lfa 456", 13, 0, ov, 4) == VLC_MATCH_OK);
+        assert(ov[0] == 4 && ov[1] == 9);
+        vlcregex_free(r);
+
+        /* 2. More than 7 capture groups (10 groups) */
+        const char *p10 = "(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)";
+        r = vlcregex_compile(p10, strlen(p10), &err);
+        assert(r != NULL);
+        assert(vlcregex_exec(r, "abcdefghij", 10, 0, ov, 24) == VLC_MATCH_OK);
+        assert(ov[0] == 0 && ov[1] == 10 && ov[20] == 9 && ov[21] == 10);
+        vlcregex_free(r);
+
+        /* 3. Atomic group & possessive quantifier */
+        r = vlcregex_compile("(?>a+)ab", 8, &err);
+        assert(r != NULL);
+        assert(vlcregex_exec(r, "aaab", 4, 0, ov, 4) == VLC_MATCH_NOMATCH);
+        vlcregex_free(r);
+
+        r = vlcregex_compile("(?>a+|b+)c", 10, &err);
+        assert(r != NULL);
+        assert(vlcregex_exec(r, "aaac", 4, 0, ov, 4) == VLC_MATCH_OK);
+        assert(ov[0] == 0 && ov[1] == 4);
+        vlcregex_free(r);
+
+        /* 4. Any-plus / any-star and single byte \C */
+        r = vlcregex_compile("a.+b", 4, &err);
+        assert(r != NULL);
+        assert(vlcregex_exec(r, "a\xc3\xa9" "b", 4, 0, ov, 4) == VLC_MATCH_OK);
+        assert(ov[0] == 0 && ov[1] == 4);
+        vlcregex_free(r);
+
+        r = vlcregex_compile("a\\Cb", 4, &err);
+        assert(r != NULL);
+        assert(vlcregex_exec(r, "axb", 3, 0, ov, 4) == VLC_MATCH_OK);
+        assert(ov[0] == 0 && ov[1] == 3);
         vlcregex_free(r);
     }
     printf("test_libvlcregex OK\n");

@@ -144,7 +144,7 @@ echo "=== 0. INSTALLED C LIBRARY CHECK (/usr/local/lib & /usr/local/include) ===
 cat <<'CEOF' > "$tmpdir/api_check.c"
 #include <assert.h>
 #include <string.h>
-#include <vlcregex.h>
+#include <vlcregex/vlcregex.h>
 
 int main(void)
 {
