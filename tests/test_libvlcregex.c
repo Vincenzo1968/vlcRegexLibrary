@@ -336,6 +336,50 @@ int main(void)
         assert(ov[0] == 0 && ov[1] == 12);
         vlcregex_free(r);
     }
+    /* JIT x86_64 conditionals, control verbs, and nullable quantified groups */
+    {
+        RegexError err;
+        size_t ov[16];
+
+        /* 1. Conditional expressions: numbered and named */
+        const char *p_cond1 = "^(a)?(?(1)b|c)$";
+        vlcregex_t *r = vlcregex_compile(p_cond1, strlen(p_cond1), &err);
+        assert(r != NULL);
+        assert(vlcregex_exec(r, "ab", 2, 0, ov, 8) == VLC_MATCH_OK);
+        assert(vlcregex_exec(r, "c", 1, 0, ov, 8) == VLC_MATCH_OK);
+        assert(vlcregex_exec(r, "ac", 2, 0, ov, 8) == VLC_MATCH_NOMATCH);
+        vlcregex_free(r);
+
+        const char *p_cond2 = "^(?<flag>x)?(?(flag)1|2)$";
+        r = vlcregex_compile(p_cond2, strlen(p_cond2), &err);
+        assert(r != NULL);
+        assert(vlcregex_exec(r, "x1", 2, 0, ov, 8) == VLC_MATCH_OK);
+        assert(vlcregex_exec(r, "2", 1, 0, ov, 8) == VLC_MATCH_OK);
+        vlcregex_free(r);
+
+        /* 2. Control verbs: (*ACCEPT), (*FAIL), (*PRUNE), (*SKIP), (*COMMIT) */
+        const char *p_acc = "a(*ACCEPT)b|c";
+        r = vlcregex_compile(p_acc, strlen(p_acc), &err);
+        assert(r != NULL);
+        assert(vlcregex_exec(r, "a", 1, 0, ov, 4) == VLC_MATCH_OK);
+        assert(ov[0] == 0 && ov[1] == 1);
+        vlcregex_free(r);
+
+        const char *p_prune = "a+(*PRUNE)b|c";
+        r = vlcregex_compile(p_prune, strlen(p_prune), &err);
+        assert(r != NULL);
+        assert(vlcregex_exec(r, "aaac", 4, 0, ov, 4) == VLC_MATCH_OK);
+        assert(ov[0] == 3 && ov[1] == 4);
+        vlcregex_free(r);
+
+        /* 3. Nullable quantified group (VLC_OP_MARK / VLC_OP_LOOP_BACK / VLC_OP_SAVE_END) */
+        const char *p_null = "^(a*)+b$";
+        r = vlcregex_compile(p_null, strlen(p_null), &err);
+        assert(r != NULL);
+        assert(vlcregex_exec(r, "aaab", 4, 0, ov, 8) == VLC_MATCH_OK);
+        assert(ov[0] == 0 && ov[1] == 4);
+        vlcregex_free(r);
+    }
     printf("test_libvlcregex OK\n");
     return 0;
 }

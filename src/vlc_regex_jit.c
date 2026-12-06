@@ -12,6 +12,7 @@ typedef struct {
     size_t range_min;
     #define VLC_JIT_MAX_SLOTS 64
     size_t slots[VLC_JIT_MAX_SLOTS];
+    uint64_t restore;
 } vlc_jit_bt_t;
 
 typedef int64_t (*vlc_jit_entry_t)(const uint8_t *subject, size_t len, size_t sp,
@@ -178,6 +179,37 @@ static void emit_call_lookbehind(jit_buf_t *b, uint32_t steps) {
     for (size_t i = 0; i < sizeof(q); i++) emit_b(b, q[i]);
 }
 
+static size_t jit_cond_check(const size_t *slots, const vlc_bytecode_prog_t *prog, uint32_t ch, uint32_t slot) {
+    if (ch == 0) {
+        size_t g = (size_t)slot;
+        return (g <= 31u && slots[g * 2u] != (size_t)-1 && slots[g * 2u + 1u] != (size_t)-1) ? 1u : 0u;
+    }
+    if (ch == 1) {
+        size_t nidx = (size_t)slot;
+        if (prog && prog->named_groups && nidx < (size_t)prog->named_group_count) {
+            const RegexNamedGroup *ng = &prog->named_groups[nidx];
+            for (int k = 0; k < ng->count; k++) {
+                size_t g = (size_t)ng->groupIds[k];
+                if (g <= 31u && slots[g * 2u] != (size_t)-1 && slots[g * 2u + 1u] != (size_t)-1) return 1u;
+            }
+        }
+    }
+    return 0u;
+}
+
+static void emit_call_cond(jit_buf_t *b, const vlc_bytecode_prog_t *prog, uint32_t ch, uint32_t slot) {
+    uint8_t p[] = {0x51,0x52,0x56,0x41,0x50,0x41,0x51,0x41,0x52,0x41,0x53,0x48,0x83,0xEC,8,
+                   0x4C,0x89,0xF7, /* mov rdi, r14 (slots) */
+                   0x48,0xBE};     /* mov rsi, prog */
+    for (size_t i = 0; i < sizeof(p); i++) emit_b(b, p[i]);
+    emit_u64(b, (uint64_t)(uintptr_t)prog);
+    emit_b(b, 0xBA); emit_u32(b, ch);   /* mov edx, ch */
+    emit_b(b, 0xB9); emit_u32(b, slot); /* mov ecx, slot */
+    emit_b(b, 0x48); emit_b(b, 0xB8); emit_u64(b, (uint64_t)(uintptr_t)jit_cond_check);
+    uint8_t q[] = {0xFF,0xD0,0x48,0x83,0xC4,8,0x41,0x5B,0x41,0x5A,0x41,0x59,0x41,0x58,0x5E,0x5A,0x59};
+    for (size_t i = 0; i < sizeof(q); i++) emit_b(b, q[i]);
+}
+
 extern size_t vlc_class_step_utf8(const vlc_char_class_t *cc, const uint8_t *s, size_t len, size_t sp, bool ci);
 
 static void emit_call_class_utf8(jit_buf_t *b, const vlc_char_class_t *cc, bool ci) {
@@ -221,7 +253,8 @@ static bool jit_supported(const vlc_bytecode_prog_t *prog) {
             case VLC_OP_JUMP: case VLC_OP_SPLIT: case VLC_OP_SAVE:
             case VLC_OP_ANCHOR_BOS: case VLC_OP_ANCHOR_EOS: case VLC_OP_ANCHOR_EOS_NL:
             case VLC_OP_ANCHOR_BOL: case VLC_OP_ANCHOR_EOL:
-            case VLC_OP_WORD_BOUNDARY: case VLC_OP_MATCH: case VLC_OP_RETURN: case VLC_OP_CODE_UNIT: case VLC_OP_BT_SAVE: case VLC_OP_BT_CUT: case VLC_OP_UTF8_CHAR: case VLC_OP_UPROP: case VLC_OP_NEWLINE_SEQ: case VLC_OP_GRAPHEME: case VLC_OP_BACKREF: case VLC_OP_NAMED_BACKREF: case VLC_OP_LOOK_START: case VLC_OP_LOOK_END: case VLC_OP_LOOKBEHIND:
+            case VLC_OP_WORD_BOUNDARY: case VLC_OP_MATCH: case VLC_OP_RETURN: case VLC_OP_CODE_UNIT: case VLC_OP_BT_SAVE: case VLC_OP_BT_CUT: case VLC_OP_UTF8_CHAR: case VLC_OP_UPROP: case VLC_OP_NEWLINE_SEQ: case VLC_OP_GRAPHEME: case VLC_OP_BACKREF: case VLC_OP_NAMED_BACKREF: case VLC_OP_LOOK_START: case VLC_OP_LOOK_END: case VLC_OP_LOOKBEHIND: case VLC_OP_VERB: if (prog->code[i].ch == 4 || prog->code[i].ch == 5) return false; break;
+            case VLC_OP_COND_CHECK: case VLC_OP_SAVE_END: case VLC_OP_MARK: case VLC_OP_LOOP_BACK:
                 break;
 
             default:
@@ -260,10 +293,10 @@ vlc_jit_prog_t *vlc_jit_compile(const vlc_bytecode_prog_t *prog) {
     /* Prologue: push rbx,r12,r13,r14,r15; sub rsp, 24; save r8(bt_base), r9(bt_end) */
     emit_b(&b, 0x53); emit_b(&b, 0x41); emit_b(&b, 0x54); emit_b(&b, 0x41); emit_b(&b, 0x55);
     emit_b(&b, 0x41); emit_b(&b, 0x56); emit_b(&b, 0x41); emit_b(&b, 0x57);
-    emit_b(&b, 0x48); emit_b(&b, 0x81); emit_b(&b, 0xEC); emit_u32(&b, 1560u);
+    emit_b(&b, 0x48); emit_b(&b, 0x81); emit_b(&b, 0xEC); emit_u32(&b, 3608u);
     emit_b(&b, 0x4C); emit_b(&b, 0x89); emit_b(&b, 0x04); emit_b(&b, 0x24);
     emit_b(&b, 0x4C); emit_b(&b, 0x89); emit_b(&b, 0x4C); emit_b(&b, 0x24); emit_b(&b, 0x08);
-    emit_b(&b, 0x48); emit_b(&b, 0x8B); emit_b(&b, 0x84); emit_b(&b, 0x24); emit_u32(&b, 1608u);
+    emit_b(&b, 0x48); emit_b(&b, 0x8B); emit_b(&b, 0x84); emit_b(&b, 0x24); emit_u32(&b, 3656u);
     emit_b(&b, 0x48); emit_b(&b, 0x89); emit_b(&b, 0x44); emit_b(&b, 0x24); emit_b(&b, 0x10);
     emit_b(&b, 0x49); emit_b(&b, 0x89); emit_b(&b, 0xFC);
     emit_b(&b, 0x49); emit_b(&b, 0x89); emit_b(&b, 0xF5);
@@ -273,7 +306,7 @@ vlc_jit_prog_t *vlc_jit_compile(const vlc_bytecode_prog_t *prog) {
     emit_b(&b, 0xE9); size_t entry_jmp = b.len; emit_u32(&b, 0);
 
     size_t epilogue_off = b.len;
-    emit_b(&b, 0x48); emit_b(&b, 0x81); emit_b(&b, 0xC4); emit_u32(&b, 1560u);
+    emit_b(&b, 0x48); emit_b(&b, 0x81); emit_b(&b, 0xC4); emit_u32(&b, 3608u);
     emit_b(&b, 0x41); emit_b(&b, 0x5F); emit_b(&b, 0x41); emit_b(&b, 0x5E);
     emit_b(&b, 0x41); emit_b(&b, 0x5D); emit_b(&b, 0x41); emit_b(&b, 0x5C);
     emit_b(&b, 0x5B); emit_b(&b, 0xC3);
@@ -342,6 +375,14 @@ vlc_jit_prog_t *vlc_jit_compile(const vlc_bytecode_prog_t *prog) {
         emit_b(&b, 0x49); emit_b(&b, 0x8B); emit_b(&b, 0x87); emit_u32(&b, (uint32_t)(24 + s * 8));
         emit_b(&b, 0x49); emit_b(&b, 0x89); emit_b(&b, 0x86); emit_u32(&b, (uint32_t)(s * 8));
     }
+    if (prog->mark_count > 0) {
+        emit_b(&b, 0x49); emit_b(&b, 0x8B); emit_b(&b, 0x87); emit_u32(&b, 536u);
+        emit_b(&b, 0x48); emit_b(&b, 0x85); emit_b(&b, 0xC0);
+        emit_b(&b, 0x74); size_t j_nomark = b.len; emit_b(&b, 0);
+        emit_b(&b, 0x49); emit_b(&b, 0x8B); emit_b(&b, 0x4F); emit_b(&b, 0x08);
+        emit_b(&b, 0x48); emit_b(&b, 0x89); emit_b(&b, 0x8C); emit_b(&b, 0xC4); emit_u32(&b, 1552u);
+        b.buf[j_nomark] = (uint8_t)(b.len - (j_nomark + 1));
+    }
     emit_b(&b, 0x49); emit_b(&b, 0x8B); emit_b(&b, 0x5F); emit_b(&b, 0x08);
     emit_b(&b, 0x49); emit_b(&b, 0x8B); emit_b(&b, 0x47); emit_b(&b, 0x10);
     emit_b(&b, 0x48); emit_b(&b, 0x85); emit_b(&b, 0xC0);
@@ -371,6 +412,69 @@ vlc_jit_prog_t *vlc_jit_compile(const vlc_bytecode_prog_t *prog) {
 
         switch (in->op) {
             case VLC_OP_NOP: case VLC_OP_RETURN: break;
+            case VLC_OP_SAVE_END: {
+                if (in->slot > 0 && in->slot < nslots) {
+                    if (in->class_id < VLC_MAX_MARKS) {
+                        emit_b(&b, 0x48); emit_b(&b, 0x8B); emit_b(&b, 0x84); emit_b(&b, 0x24); emit_u32(&b, 1560u + in->class_id * 8u);
+                        emit_b(&b, 0x48); emit_b(&b, 0x83); emit_b(&b, 0xF8); emit_b(&b, 0xFF);
+                        emit_b(&b, 0x74); emit_b(&b, 0x07);
+                        emit_b(&b, 0x49); emit_b(&b, 0x89); emit_b(&b, 0x86); emit_u32(&b, (uint32_t)((in->slot - 1u) * 8u));
+                    }
+                    emit_b(&b, 0x49); emit_b(&b, 0x89); emit_b(&b, 0x9E); emit_u32(&b, (uint32_t)(in->slot * 8u));
+                }
+                break;
+            }
+            case VLC_OP_MARK: {
+                if (in->slot >= VLC_MAX_MARKS) {
+                    emit_b(&b, 0xE9); fixups[nfix++] = (fixup_t){b.len, (size_t)-1}; emit_u32(&b, 0);
+                    break;
+                }
+                emit_b(&b, 0x4C); emit_b(&b, 0x3B); emit_b(&b, 0x7C); emit_b(&b, 0x24); emit_b(&b, 0x08);
+                emit_b(&b, 0x0F); emit_b(&b, 0x83); fixups[nfix++] = (fixup_t){b.len, (size_t)-2}; emit_u32(&b, 0);
+                emit_b(&b, 0x48); emit_b(&b, 0x8D); emit_b(&b, 0x05); fixups[nfix++] = (fixup_t){b.len, (size_t)-1}; emit_u32(&b, 0);
+                emit_b(&b, 0x49); emit_b(&b, 0x89); emit_b(&b, 0x07);
+                emit_b(&b, 0x48); emit_b(&b, 0x8B); emit_b(&b, 0x84); emit_b(&b, 0x24); emit_u32(&b, 1560u + in->slot * 8u);
+                emit_b(&b, 0x49); emit_b(&b, 0x89); emit_b(&b, 0x47); emit_b(&b, 0x08);
+                emit_b(&b, 0x49); emit_b(&b, 0xC7); emit_b(&b, 0x87); emit_u32(&b, 536u); emit_u32(&b, in->slot + 1u);
+                emit_b(&b, 0x49); emit_b(&b, 0x81); emit_b(&b, 0xC7); emit_u32(&b, (uint32_t)sizeof(vlc_jit_bt_t));
+                emit_b(&b, 0x48); emit_b(&b, 0x89); emit_b(&b, 0x9C); emit_b(&b, 0x24); emit_u32(&b, 1560u + in->slot * 8u);
+                break;
+            }
+            case VLC_OP_LOOP_BACK: {
+                if (in->slot < VLC_MAX_MARKS) {
+                    emit_b(&b, 0x48); emit_b(&b, 0x3B); emit_b(&b, 0x9C); emit_b(&b, 0x24); emit_u32(&b, 1560u + in->slot * 8u);
+                    emit_b(&b, 0x0F); emit_b(&b, 0x85); fixups[nfix++] = (fixup_t){b.len, (size_t)in->target}; emit_u32(&b, 0);
+                } else {
+                    emit_b(&b, 0xE9); fixups[nfix++] = (fixup_t){b.len, (size_t)in->target}; emit_u32(&b, 0);
+                }
+                break;
+            }
+            case VLC_OP_COND_CHECK: {
+                emit_call_cond(&b, prog, (uint32_t)in->ch, in->slot);
+                emit_b(&b, 0x48); emit_b(&b, 0x85); emit_b(&b, 0xC0); /* test rax, rax */
+                emit_b(&b, 0x0F); emit_b(&b, 0x84); fixups[nfix++] = (fixup_t){b.len, (size_t)in->target}; emit_u32(&b, 0); /* jz target */
+                break;
+            }
+            case VLC_OP_VERB: {
+                uint8_t code = in->ch;
+                if (code == 1) {
+                    emit_b(&b, 0xE9); fixups[nfix++] = (fixup_t){b.len, (size_t)-1}; emit_u32(&b, 0); /* jmp bt */
+                } else if (code == 2) {
+                    if (nslots > 1) {
+                        /* if (slots[1] == -1) slots[1] = rbx */
+                        emit_b(&b, 0x49); emit_b(&b, 0x83); emit_b(&b, 0x7E); emit_b(&b, 0x08); emit_b(&b, 0xFF);
+                        emit_b(&b, 0x75); emit_b(&b, 0x04);
+                        emit_b(&b, 0x49); emit_b(&b, 0x89); emit_b(&b, 0x5E); emit_b(&b, 0x08);
+                    }
+                    emit_b(&b, 0xB8); emit_u32(&b, 1u); /* mov eax, 1 */
+                    emit_b(&b, 0xE9); fixups[nfix++] = (fixup_t){b.len, (size_t)-3}; emit_u32(&b, 0);
+                } else if (code == 3) {
+                    emit_b(&b, 0x4C); emit_b(&b, 0x8B); emit_b(&b, 0x3C); emit_b(&b, 0x24); /* mov r15, [rsp] */
+                } else {
+                    emit_b(&b, 0xE9); fixups[nfix++] = (fixup_t){b.len, (size_t)-2}; emit_u32(&b, 0); /* jmp ovf (VM handles SKIP/COMMIT) */
+                }
+                break;
+            }
             case VLC_OP_LOOK_START: {
                 uint32_t reg = in->slot & 0xFFFFu;
                 bool is_neg = (in->slot >> 16) != 0;
