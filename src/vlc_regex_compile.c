@@ -1102,7 +1102,7 @@ vlc_bytecode_prog_t *vlc_regex_compile_ast_flags(AstArena *arena, const nodeType
             if (op == VLC_OP_BACKREF || op == VLC_OP_NAMED_BACKREF || op == VLC_OP_LOOKBEHIND || op == VLC_OP_CALL) { safe = false; break; }
         }
         size_t idx2 = idx;
-        while (idx2 < prog->code_len && (prog->code[idx2].op == VLC_OP_SAVE || prog->code[idx2].op == VLC_OP_WORD_BOUNDARY)) idx2++;
+        while (idx2 < prog->code_len && (prog->code[idx2].op == VLC_OP_SAVE || (prog->code[idx2].op == VLC_OP_WORD_BOUNDARY && prog->code[idx2].ch == 'b'))) idx2++;
         if (safe && idx2 < prog->code_len && (prog->code[idx2].op == VLC_OP_CLASS_PLUS || prog->code[idx2].op == VLC_OP_CHAR_PLUS) && prog->code[idx2].slot >= 1)
             prog->has_lead_plus_skip = true;
     }
