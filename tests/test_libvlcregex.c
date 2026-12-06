@@ -292,6 +292,50 @@ int main(void)
         assert(ov[0] == 0 && ov[1] == 3);
         vlcregex_free(r);
     }
+    /* JIT x86_64 backreferences, lookarounds, \p{..}, \R, \X tests */
+    {
+        RegexError err;
+        size_t ov[16];
+
+        /* Backreferences (numbered, named, and case-insensitive) */
+        const char *p_bref = "<([a-z]+)>[^<]*</\\1>";
+        vlcregex_t *r = vlcregex_compile(p_bref, strlen(p_bref), &err);
+        assert(r != NULL);
+        assert(vlcregex_exec(r, "<b>hello</b>", 12, 0, ov, 8) == VLC_MATCH_OK);
+        assert(ov[0] == 0 && ov[1] == 12);
+        assert(vlcregex_exec(r, "<b>hello</i>", 12, 0, ov, 8) == VLC_MATCH_NOMATCH);
+        vlcregex_free(r);
+
+        const char *p_nbref = "(?i)(?<w>\xc3\xa0+)\\s+\\k<w>";
+        r = vlcregex_compile(p_nbref, strlen(p_nbref), &err);
+        assert(r != NULL);
+        assert(vlcregex_exec(r, "\xc3\x80\xc3\xa0  \xc3\xa0\xc3\x80", 10, 0, ov, 8) == VLC_MATCH_OK);
+        assert(ov[0] == 0 && ov[1] == 10);
+        vlcregex_free(r);
+
+        /* Positive and negative lookahead / lookbehind */
+        const char *p_look1 = "(?<=USD )\\d+\\b(?!\\.99)";
+        r = vlcregex_compile(p_look1, strlen(p_look1), &err);
+        assert(r != NULL);
+        assert(vlcregex_exec(r, "USD 42.99 USD 150.00", 20, 0, ov, 4) == VLC_MATCH_OK);
+        assert(ov[0] == 14 && ov[1] == 17);
+        vlcregex_free(r);
+
+        const char *p_look2 = "(?<!un)known(?=\\b)";
+        r = vlcregex_compile(p_look2, strlen(p_look2), &err);
+        assert(r != NULL);
+        assert(vlcregex_exec(r, "unknown known", 13, 0, ov, 4) == VLC_MATCH_OK);
+        assert(ov[0] == 8 && ov[1] == 13);
+        vlcregex_free(r);
+
+        /* Standalone Unicode properties, \R and \X */
+        const char *p_uni = "\\p{Lu}\\p{Ll}+\\R\\X";
+        r = vlcregex_compile(p_uni, strlen(p_uni), &err);
+        assert(r != NULL);
+        assert(vlcregex_exec(r, "\xc3\x89l\xc3\xa8ve\r\ne\xcc\x81!", 13, 0, ov, 4) == VLC_MATCH_OK);
+        assert(ov[0] == 0 && ov[1] == 12);
+        vlcregex_free(r);
+    }
     printf("test_libvlcregex OK\n");
     return 0;
 }

@@ -40,6 +40,144 @@ static void patch_rel32(jit_buf_t *b, size_t disp_off, size_t target_off) {
 }
 static size_t jit_any_u8(const uint8_t *s,size_t l,size_t p,bool d){uint8_t b=s[p];if(b<0x80u)return(b==10&&!d)?0:1;size_t n;uint32_t c,m;if(b>=0xC2u&&b<=0xDFu){n=2;c=b&31;m=0x80u;}else if((b&0xF0u)==0xE0u){n=3;c=b&15;m=0x800u;}else if(b>=0xF0u&&b<=0xF4u){n=4;c=b&7;m=0x10000u;}else return 0;if(l-p<n)return 0;for(size_t i=1;i<n;i++){uint8_t x=s[p+i];if((x&0xC0u)!=0x80u)return 0;c=(c<<6)|(x&63);}return(c<m||c>0x10FFFFu||(c>=0xD800u&&c<=0xDFFFu))?0:n;}
 static void emit_any_u8(jit_buf_t *b,bool d){uint8_t p[]={0x51,0x52,0x56,0x41,0x50,0x41,0x51,0x41,0x52,0x41,0x53,0x48,0x83,0xEC,8,0x4C,0x89,0xE7,0x4C,0x89,0xEE,0x48,0x89,0xDA,0xB9};for(size_t i=0;i<sizeof(p);i++)emit_b(b,p[i]);emit_u32(b,d?1:0);emit_b(b,0x48);emit_b(b,0xB8);emit_u64(b,(uint64_t)(uintptr_t)jit_any_u8);uint8_t q[]={0xFF,0xD0,0x48,0x83,0xC4,8,0x41,0x5B,0x41,0x5A,0x41,0x59,0x41,0x58,0x5E,0x5A,0x59};for(size_t i=0;i<sizeof(q);i++)emit_b(b,q[i]);}
+static size_t jit_utf8_char_step(const uint8_t *s, size_t len, size_t sp, uint32_t folded_cp) {
+    uint32_t cp;
+    size_t n = jit_any_u8(s, len, sp, true);
+    if (n == 0) return 0;
+    if (n == 1) cp = s[sp];
+    else if (n == 2) cp = ((uint32_t)(s[sp] & 0x1Fu) << 6) | (s[sp + 1] & 0x3Fu);
+    else if (n == 3) cp = ((uint32_t)(s[sp] & 0x0Fu) << 12) | ((uint32_t)(s[sp + 1] & 0x3Fu) << 6) | (s[sp + 2] & 0x3Fu);
+    else cp = ((uint32_t)(s[sp] & 0x07u) << 18) | ((uint32_t)(s[sp + 1] & 0x3Fu) << 12) | ((uint32_t)(s[sp + 2] & 0x3Fu) << 6) | (s[sp + 3] & 0x3Fu);
+    return (unicode_case_fold(cp) == folded_cp) ? n : 0;
+}
+
+static size_t jit_newline_step(const uint8_t *s, size_t len, size_t sp, uint32_t unused) {
+    (void)unused;
+    if (s[sp] == '\r') return (sp + 1 < len && s[sp + 1] == '\n') ? 2u : 1u;
+    uint32_t cp;
+    size_t n = jit_any_u8(s, len, sp, true);
+    if (n == 0) return 0;
+    if (n == 1) cp = s[sp];
+    else if (n == 2) cp = ((uint32_t)(s[sp] & 0x1Fu) << 6) | (s[sp + 1] & 0x3Fu);
+    else if (n == 3) cp = ((uint32_t)(s[sp] & 0x0Fu) << 12) | ((uint32_t)(s[sp + 1] & 0x3Fu) << 6) | (s[sp + 2] & 0x3Fu);
+    else cp = ((uint32_t)(s[sp] & 0x07u) << 18) | ((uint32_t)(s[sp + 1] & 0x3Fu) << 12) | ((uint32_t)(s[sp + 2] & 0x3Fu) << 6) | (s[sp + 3] & 0x3Fu);
+    return (cp == 0x0Au || cp == 0x0Bu || cp == 0x0Cu || cp == 0x85u || cp == 0x2028u || cp == 0x2029u) ? n : 0;
+}
+
+static size_t jit_grapheme_step(const uint8_t *s, size_t len, size_t sp, uint32_t unused) {
+    (void)unused;
+    size_t cur = sp;
+    size_t n = jit_any_u8(s, len, cur, true);
+    if (n == 0) return 0;
+    cur += n;
+    while (cur < len) {
+        size_t mn = jit_any_u8(s, len, cur, true);
+        if (mn == 0) break;
+        uint32_t mcp;
+        if (mn == 1) mcp = s[cur];
+        else if (mn == 2) mcp = ((uint32_t)(s[cur] & 0x1Fu) << 6) | (s[cur + 1] & 0x3Fu);
+        else if (mn == 3) mcp = ((uint32_t)(s[cur] & 0x0Fu) << 12) | ((uint32_t)(s[cur + 1] & 0x3Fu) << 6) | (s[cur + 2] & 0x3Fu);
+        else mcp = ((uint32_t)(s[cur] & 0x07u) << 18) | ((uint32_t)(s[cur + 1] & 0x3Fu) << 12) | ((uint32_t)(s[cur + 2] & 0x3Fu) << 6) | (s[cur + 3] & 0x3Fu);
+        if (!unicode_prop_match(UPROP_Mark, mcp)) break;
+        cur += mn;
+    }
+    return cur - sp;
+}
+
+typedef size_t (*jit_step4_fn)(const uint8_t *, size_t, size_t, uint32_t);
+static void emit_call_step4(jit_buf_t *b, jit_step4_fn fn, uint32_t arg4) {
+    uint8_t p[] = {0x51,0x52,0x56,0x41,0x50,0x41,0x51,0x41,0x52,0x41,0x53,0x48,0x83,0xEC,8,
+                   0x4C,0x89,0xE7,0x4C,0x89,0xEE,0x48,0x89,0xDA,0xB9};
+    for (size_t i = 0; i < sizeof(p); i++) emit_b(b, p[i]);
+    emit_u32(b, arg4);
+    emit_b(b, 0x48); emit_b(b, 0xB8); emit_u64(b, (uint64_t)(uintptr_t)fn);
+    uint8_t q[] = {0xFF,0xD0,0x48,0x83,0xC4,8,0x41,0x5B,0x41,0x5A,0x41,0x59,0x41,0x58,0x5E,0x5A,0x59};
+    for (size_t i = 0; i < sizeof(q); i++) emit_b(b, q[i]);
+}
+
+static size_t jit_decode_cp(const uint8_t *s, size_t len, size_t p, uint32_t *out_cp) {
+    size_t n = jit_any_u8(s, len, p, true);
+    if (n == 0) return 0;
+    if (n == 1) *out_cp = s[p];
+    else if (n == 2) *out_cp = ((uint32_t)(s[p] & 0x1Fu) << 6) | (s[p + 1] & 0x3Fu);
+    else if (n == 3) *out_cp = ((uint32_t)(s[p] & 0x0Fu) << 12) | ((uint32_t)(s[p + 1] & 0x3Fu) << 6) | (s[p + 2] & 0x3Fu);
+    else *out_cp = ((uint32_t)(s[p] & 0x07u) << 18) | ((uint32_t)(s[p + 1] & 0x3Fu) << 12) | ((uint32_t)(s[p + 2] & 0x3Fu) << 6) | (s[p + 3] & 0x3Fu);
+    return n;
+}
+
+static size_t jit_match_span(const uint8_t *s, size_t len, size_t sp, size_t gs, size_t ge, uint32_t flags) {
+    if (gs == (size_t)-1 || ge == (size_t)-1 || ge < gs) return (size_t)-1;
+    size_t rlen = ge - gs;
+    if (sp + rlen > len) return (size_t)-1;
+    if (!(flags & 1u)) {
+        if (rlen > 0 && memcmp(s + gs, s + sp, rlen) != 0) return (size_t)-1;
+        return rlen;
+    }
+    size_t p1 = gs, p2 = sp;
+    while (p1 < ge) {
+        uint32_t c1, c2;
+        size_t n1 = jit_decode_cp(s, ge, p1, &c1);
+        size_t n2 = jit_decode_cp(s, len, p2, &c2);
+        if (n1 == 0 || n2 == 0 || unicode_case_fold(c1) != unicode_case_fold(c2)) return (size_t)-1;
+        p1 += n1; p2 += n2;
+    }
+    return p2 - sp;
+}
+
+static size_t jit_backref_step(const uint8_t *s, size_t len, size_t sp, const size_t *slots, uint32_t gid, uint32_t flags) {
+    return jit_match_span(s, len, sp, slots[gid * 2u], slots[gid * 2u + 1u], flags);
+}
+
+static size_t jit_named_backref_step(const uint8_t *s, size_t len, size_t sp, const size_t *slots, const RegexNamedGroup *ng, uint32_t flags) {
+    if (!ng) return (size_t)-1;
+    for (int k = ng->count - 1; k >= 0; k--) {
+        size_t g = (size_t)ng->groupIds[k];
+        if (g <= 31u && slots[g * 2u] != (size_t)-1 && slots[g * 2u + 1u] != (size_t)-1) {
+            return jit_match_span(s, len, sp, slots[g * 2u], slots[g * 2u + 1u], flags);
+        }
+    }
+    return (size_t)-1;
+}
+
+static void emit_call_backref(jit_buf_t *b, bool is_named, uint64_t arg5, uint32_t flags) {
+    uint8_t p[] = {0x51,0x52,0x56,0x41,0x50,0x41,0x51,0x41,0x52,0x41,0x53,0x48,0x83,0xEC,8,
+                   0x4C,0x89,0xE7, /* mov rdi, r12 (subject) */
+                   0x4C,0x89,0xEE, /* mov rsi, r13 (len) */
+                   0x48,0x89,0xDA, /* mov rdx, rbx (sp) */
+                   0x4C,0x89,0xF1, /* mov rcx, r14 (slots) */
+                   0x49,0xB8};     /* mov r8, imm64 */
+    for (size_t i = 0; i < sizeof(p); i++) emit_b(b, p[i]);
+    emit_u64(b, arg5);
+    emit_b(b, 0x41); emit_b(b, 0xB9); emit_u32(b, flags); /* mov r9d, flags */
+    emit_b(b, 0x48); emit_b(b, 0xB8);
+    emit_u64(b, is_named ? (uint64_t)(uintptr_t)jit_named_backref_step : (uint64_t)(uintptr_t)jit_backref_step);
+    uint8_t q[] = {0xFF,0xD0,0x48,0x83,0xC4,8,0x41,0x5B,0x41,0x5A,0x41,0x59,0x41,0x58,0x5E,0x5A,0x59};
+    for (size_t i = 0; i < sizeof(q); i++) emit_b(b, q[i]);
+}
+
+static size_t jit_lookbehind_step(const uint8_t *s, size_t sp, uint32_t steps) {
+    size_t cur = sp;
+    while (steps > 0) {
+        if (cur == 0) return (size_t)-1;
+        cur--;
+        while (cur > 0 && (s[cur] & 0xC0u) == 0x80u) cur--;
+        steps--;
+    }
+    return cur;
+}
+
+static void emit_call_lookbehind(jit_buf_t *b, uint32_t steps) {
+    uint8_t p[] = {0x51,0x52,0x56,0x41,0x50,0x41,0x51,0x41,0x52,0x41,0x53,0x48,0x83,0xEC,8,
+                   0x4C,0x89,0xE7, /* mov rdi, r12 */
+                   0x48,0x89,0xDE, /* mov rsi, rbx */
+                   0xBA};          /* mov edx, steps */
+    for (size_t i = 0; i < sizeof(p); i++) emit_b(b, p[i]);
+    emit_u32(b, steps);
+    emit_b(b, 0x48); emit_b(b, 0xB8); emit_u64(b, (uint64_t)(uintptr_t)jit_lookbehind_step);
+    uint8_t q[] = {0xFF,0xD0,0x48,0x83,0xC4,8,0x41,0x5B,0x41,0x5A,0x41,0x59,0x41,0x58,0x5E,0x5A,0x59};
+    for (size_t i = 0; i < sizeof(q); i++) emit_b(b, q[i]);
+}
+
 extern size_t vlc_class_step_utf8(const vlc_char_class_t *cc, const uint8_t *s, size_t len, size_t sp, bool ci);
 
 static void emit_call_class_utf8(jit_buf_t *b, const vlc_char_class_t *cc, bool ci) {
@@ -83,7 +221,7 @@ static bool jit_supported(const vlc_bytecode_prog_t *prog) {
             case VLC_OP_JUMP: case VLC_OP_SPLIT: case VLC_OP_SAVE:
             case VLC_OP_ANCHOR_BOS: case VLC_OP_ANCHOR_EOS: case VLC_OP_ANCHOR_EOS_NL:
             case VLC_OP_ANCHOR_BOL: case VLC_OP_ANCHOR_EOL:
-            case VLC_OP_WORD_BOUNDARY: case VLC_OP_MATCH: case VLC_OP_RETURN: case VLC_OP_CODE_UNIT: case VLC_OP_BT_SAVE: case VLC_OP_BT_CUT:
+            case VLC_OP_WORD_BOUNDARY: case VLC_OP_MATCH: case VLC_OP_RETURN: case VLC_OP_CODE_UNIT: case VLC_OP_BT_SAVE: case VLC_OP_BT_CUT: case VLC_OP_UTF8_CHAR: case VLC_OP_UPROP: case VLC_OP_NEWLINE_SEQ: case VLC_OP_GRAPHEME: case VLC_OP_BACKREF: case VLC_OP_NAMED_BACKREF: case VLC_OP_LOOK_START: case VLC_OP_LOOK_END: case VLC_OP_LOOKBEHIND:
                 break;
 
             default:
@@ -122,10 +260,10 @@ vlc_jit_prog_t *vlc_jit_compile(const vlc_bytecode_prog_t *prog) {
     /* Prologue: push rbx,r12,r13,r14,r15; sub rsp, 24; save r8(bt_base), r9(bt_end) */
     emit_b(&b, 0x53); emit_b(&b, 0x41); emit_b(&b, 0x54); emit_b(&b, 0x41); emit_b(&b, 0x55);
     emit_b(&b, 0x41); emit_b(&b, 0x56); emit_b(&b, 0x41); emit_b(&b, 0x57);
-    emit_b(&b, 0x48); emit_b(&b, 0x81); emit_b(&b, 0xEC); emit_u32(&b, 536u);
+    emit_b(&b, 0x48); emit_b(&b, 0x81); emit_b(&b, 0xEC); emit_u32(&b, 1560u);
     emit_b(&b, 0x4C); emit_b(&b, 0x89); emit_b(&b, 0x04); emit_b(&b, 0x24);
     emit_b(&b, 0x4C); emit_b(&b, 0x89); emit_b(&b, 0x4C); emit_b(&b, 0x24); emit_b(&b, 0x08);
-    emit_b(&b, 0x48); emit_b(&b, 0x8B); emit_b(&b, 0x84); emit_b(&b, 0x24); emit_u32(&b, 584u);
+    emit_b(&b, 0x48); emit_b(&b, 0x8B); emit_b(&b, 0x84); emit_b(&b, 0x24); emit_u32(&b, 1608u);
     emit_b(&b, 0x48); emit_b(&b, 0x89); emit_b(&b, 0x44); emit_b(&b, 0x24); emit_b(&b, 0x10);
     emit_b(&b, 0x49); emit_b(&b, 0x89); emit_b(&b, 0xFC);
     emit_b(&b, 0x49); emit_b(&b, 0x89); emit_b(&b, 0xF5);
@@ -135,7 +273,7 @@ vlc_jit_prog_t *vlc_jit_compile(const vlc_bytecode_prog_t *prog) {
     emit_b(&b, 0xE9); size_t entry_jmp = b.len; emit_u32(&b, 0);
 
     size_t epilogue_off = b.len;
-    emit_b(&b, 0x48); emit_b(&b, 0x81); emit_b(&b, 0xC4); emit_u32(&b, 536u);
+    emit_b(&b, 0x48); emit_b(&b, 0x81); emit_b(&b, 0xC4); emit_u32(&b, 1560u);
     emit_b(&b, 0x41); emit_b(&b, 0x5F); emit_b(&b, 0x41); emit_b(&b, 0x5E);
     emit_b(&b, 0x41); emit_b(&b, 0x5D); emit_b(&b, 0x41); emit_b(&b, 0x5C);
     emit_b(&b, 0x5B); emit_b(&b, 0xC3);
@@ -233,6 +371,95 @@ vlc_jit_prog_t *vlc_jit_compile(const vlc_bytecode_prog_t *prog) {
 
         switch (in->op) {
             case VLC_OP_NOP: case VLC_OP_RETURN: break;
+            case VLC_OP_LOOK_START: {
+                uint32_t reg = in->slot & 0xFFFFu;
+                bool is_neg = (in->slot >> 16) != 0;
+                if (reg >= VLC_MAX_BT_MARKS) {
+                    emit_b(&b, 0xE9); fixups[nfix++] = (fixup_t){b.len, (size_t)-1}; emit_u32(&b, 0);
+                    break;
+                }
+                /* mov [rsp + 536 + reg*8], rbx */
+                emit_b(&b, 0x48); emit_b(&b, 0x89); emit_b(&b, 0x9C); emit_b(&b, 0x24); emit_u32(&b, 536u + reg * 8u);
+                if (is_neg) {
+                    emit_b(&b, 0x4C); emit_b(&b, 0x3B); emit_b(&b, 0x7C); emit_b(&b, 0x24); emit_b(&b, 0x08);
+                    emit_b(&b, 0x0F); emit_b(&b, 0x83); fixups[nfix++] = (fixup_t){b.len, (size_t)-2}; emit_u32(&b, 0); /* jae ovf */
+                    emit_b(&b, 0x48); emit_b(&b, 0x8D); emit_b(&b, 0x05); fixups[nfix++] = (fixup_t){b.len, (size_t)in->target}; emit_u32(&b, 0);
+                    emit_b(&b, 0x49); emit_b(&b, 0x89); emit_b(&b, 0x07);
+                    emit_b(&b, 0x49); emit_b(&b, 0x89); emit_b(&b, 0x5F); emit_b(&b, 0x08);
+                    emit_b(&b, 0x49); emit_b(&b, 0xC7); emit_b(&b, 0x47); emit_b(&b, 0x10); emit_u32(&b, 0);
+                    for (size_t s_i = 0; s_i < nslots; s_i++) {
+                        uint32_t so = (uint32_t)(s_i * 8), doff = (uint32_t)(24 + s_i * 8);
+                        emit_b(&b, 0x49); emit_b(&b, 0x8B); emit_b(&b, 0x86); emit_u32(&b, so);
+                        emit_b(&b, 0x49); emit_b(&b, 0x89); emit_b(&b, 0x87); emit_u32(&b, doff);
+                    }
+                    emit_b(&b, 0x49); emit_b(&b, 0x81); emit_b(&b, 0xC7); emit_u32(&b, (uint32_t)sizeof(vlc_jit_bt_t));
+                }
+                /* mov [rsp + 1048 + reg*8], r15 */
+                emit_b(&b, 0x4C); emit_b(&b, 0x89); emit_b(&b, 0xBC); emit_b(&b, 0x24); emit_u32(&b, 1048u + reg * 8u);
+                break;
+            }
+            case VLC_OP_LOOK_END: {
+                uint32_t reg = in->slot & 0xFFFFu;
+                bool is_neg = (in->slot >> 16) != 0;
+                if (reg >= VLC_MAX_BT_MARKS) {
+                    emit_b(&b, 0xE9); fixups[nfix++] = (fixup_t){b.len, (size_t)-1}; emit_u32(&b, 0);
+                    break;
+                }
+                /* mov r15, [rsp + 1048 + reg*8] */
+                emit_b(&b, 0x4C); emit_b(&b, 0x8B); emit_b(&b, 0xBC); emit_b(&b, 0x24); emit_u32(&b, 1048u + reg * 8u);
+                if (is_neg) {
+                    emit_b(&b, 0x49); emit_b(&b, 0x81); emit_b(&b, 0xEF); emit_u32(&b, (uint32_t)sizeof(vlc_jit_bt_t));
+                    emit_b(&b, 0xE9); fixups[nfix++] = (fixup_t){b.len, (size_t)-1}; emit_u32(&b, 0); /* jmp bt */
+                } else {
+                    /* mov rbx, [rsp + 536 + reg*8] */
+                    emit_b(&b, 0x48); emit_b(&b, 0x8B); emit_b(&b, 0x9C); emit_b(&b, 0x24); emit_u32(&b, 536u + reg * 8u);
+                }
+                break;
+            }
+            case VLC_OP_LOOKBEHIND: {
+                if (in->slot > 0) {
+                    emit_call_lookbehind(&b, in->slot);
+                    emit_b(&b, 0x48); emit_b(&b, 0x83); emit_b(&b, 0xF8); emit_b(&b, 0xFF); /* cmp rax, -1 */
+                    emit_b(&b, 0x0F); emit_b(&b, 0x84); fixups[nfix++] = (fixup_t){b.len, (size_t)-1}; emit_u32(&b, 0); /* je bt */
+                    emit_b(&b, 0x48); emit_b(&b, 0x89); emit_b(&b, 0xC3); /* mov rbx, rax */
+                }
+                break;
+            }
+            case VLC_OP_BACKREF: {
+                if (in->slot > 31u) {
+                    emit_b(&b, 0xE9); fixups[nfix++] = (fixup_t){b.len, (size_t)-1}; emit_u32(&b, 0);
+                } else {
+                    emit_call_backref(&b, false, (uint64_t)in->slot, in->flags);
+                    emit_b(&b, 0x48); emit_b(&b, 0x83); emit_b(&b, 0xF8); emit_b(&b, 0xFF); /* cmp rax, -1 */
+                    emit_b(&b, 0x0F); emit_b(&b, 0x84); fixups[nfix++] = (fixup_t){b.len, (size_t)-1}; emit_u32(&b, 0); /* je bt */
+                    emit_b(&b, 0x48); emit_b(&b, 0x01); emit_b(&b, 0xC3); /* add rbx, rax */
+                }
+                break;
+            }
+            case VLC_OP_NAMED_BACKREF: {
+                if ((size_t)in->slot >= (size_t)prog->named_group_count || !prog->named_groups) {
+                    emit_b(&b, 0xE9); fixups[nfix++] = (fixup_t){b.len, (size_t)-1}; emit_u32(&b, 0);
+                } else {
+                    emit_call_backref(&b, true, (uint64_t)(uintptr_t)&prog->named_groups[in->slot], in->flags);
+                    emit_b(&b, 0x48); emit_b(&b, 0x83); emit_b(&b, 0xF8); emit_b(&b, 0xFF); /* cmp rax, -1 */
+                    emit_b(&b, 0x0F); emit_b(&b, 0x84); fixups[nfix++] = (fixup_t){b.len, (size_t)-1}; emit_u32(&b, 0); /* je bt */
+                    emit_b(&b, 0x48); emit_b(&b, 0x01); emit_b(&b, 0xC3); /* add rbx, rax */
+                }
+                break;
+            }
+            case VLC_OP_UTF8_CHAR:
+            case VLC_OP_NEWLINE_SEQ:
+            case VLC_OP_GRAPHEME: {
+                jit_step4_fn fn = (in->op == VLC_OP_UTF8_CHAR) ? jit_utf8_char_step :
+                                  (in->op == VLC_OP_NEWLINE_SEQ) ? jit_newline_step : jit_grapheme_step;
+                emit_b(&b, 0x4C); emit_b(&b, 0x39); emit_b(&b, 0xEB); /* cmp rbx, r13 */
+                emit_b(&b, 0x0F); emit_b(&b, 0x83); fixups[nfix++] = (fixup_t){b.len, (size_t)-1}; emit_u32(&b, 0); /* jae bt */
+                emit_call_step4(&b, fn, in->slot);
+                emit_b(&b, 0x48); emit_b(&b, 0x85); emit_b(&b, 0xC0); /* test rax, rax */
+                emit_b(&b, 0x0F); emit_b(&b, 0x84); fixups[nfix++] = (fixup_t){b.len, (size_t)-1}; emit_u32(&b, 0); /* jz bt */
+                emit_b(&b, 0x48); emit_b(&b, 0x01); emit_b(&b, 0xC3); /* add rbx, rax */
+                break;
+            }
             case VLC_OP_CODE_UNIT: emit_b(&b,0x4C);emit_b(&b,0x39);emit_b(&b,0xEB);emit_b(&b,0x0F);emit_b(&b,0x83);fixups[nfix++]=(fixup_t){b.len,(size_t)-1};emit_u32(&b,0);emit_b(&b,0x48);emit_b(&b,0xFF);emit_b(&b,0xC3);break;
             case VLC_OP_BT_SAVE: if(in->slot>=VLC_MAX_BT_MARKS){emit_b(&b,0xE9);fixups[nfix++]=(fixup_t){b.len,(size_t)-1};emit_u32(&b,0);}else{emit_b(&b,0x4C);emit_b(&b,0x89);emit_b(&b,0xBC);emit_b(&b,0x24);emit_u32(&b,24u+in->slot*8u);}break;
             case VLC_OP_BT_CUT: if(in->slot<VLC_MAX_BT_MARKS){emit_b(&b,0x4C);emit_b(&b,0x8B);emit_b(&b,0xBC);emit_b(&b,0x24);emit_u32(&b,24u+in->slot*8u);}break;  /* RETURN: call_depth always 0 in JIT (CALL unsupported) */

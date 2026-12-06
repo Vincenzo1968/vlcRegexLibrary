@@ -145,7 +145,7 @@ gcc example.c $(pkg-config --cflags --libs vlcregex) -o example
 Possible improvements, in order of importance.
 
 1. **Capture-group edge cases.** In a few very unusual patterns (nested quantified groups combined with backreferences to the group itself) a capture group can be reported as set where PCRE2 leaves it unset, or with a different span. The overall match is unaffected. Differential testing against PCRE2 found these only in randomly generated patterns; they still need to be minimized and fixed.
-2. **Other architectures.** The JIT is x86_64 only (supporting literals, classes including Unicode ranges and `\p{..}` properties, alternation, quantifiers, atomic groups/possessive quantifiers, anchors, word boundaries, `.+`/`.*`, `\C`, and up to 31 capture groups); other platforms and advanced constructs (backreferences, lookarounds, recursion, conditionals, verbs) use the VM automatically.
+2. **Other architectures.** The JIT is x86_64 only (supporting literals, classes including Unicode ranges and `\p{..}` properties, standalone `\p{..}`/`\P{..}`, `\R`, `\X`, alternation, quantifiers, atomic groups/possessive quantifiers, anchors, word boundaries, `.+`/`.*`, `\C`, backreferences, lookarounds, and up to 31 capture groups); other platforms and remaining constructs (recursion, conditionals, verbs) use the VM automatically.
 3. **Wider differential testing.** Extend the random pattern generator with recursion, conditionals, backtracking verbs, `\p{Script}`, `\X` and branch reset groups, and run the tests under ASan/UBSan in addition to Valgrind.
 
 ## License
