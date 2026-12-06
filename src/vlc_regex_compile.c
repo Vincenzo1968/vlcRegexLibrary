@@ -1114,7 +1114,7 @@ vlc_bytecode_prog_t *vlc_regex_compile_ast_flags(AstArena *arena, const nodeType
      * BT_SAVE/CUT, MARK: dentro queste costruzioni i CHAR sono condizionali
      * (es. (?<!a) richiede che 'a' NON sia nel subject) e usarli come
      * required_char farebbe perdere match validi. */
-    if (!prog->has_required_char && !prog->has_ci && !ast_has_verb(ast_root)) {
+    if (!prog->has_required_char && !prog->has_fixed_off && !prog->has_ci && !ast_has_verb(ast_root)) {
         bool seen_quant = false;
         for (size_t i = 1; i < prog->code_len; i++) {
             vlc_op_t op = prog->code[i].op;
