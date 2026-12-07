@@ -93,11 +93,17 @@ static void patch_rel8(jit_buf_t *b, size_t disp_off, size_t target_off) {
     if (rel < -128 || rel > 127) { b->oom = true; return; }
     b->buf[disp_off] = (uint8_t)(int8_t)rel;
 }
-static VLC_JIT_ABI size_t jit_any_u8(const uint8_t *s,size_t l,size_t p,bool d){uint8_t b=s[p];if(b<0x80u)return(b==10&&!d)?0:1;size_t n;uint32_t c,m;if(b>=0xC2u&&b<=0xDFu){n=2;c=b&31;m=0x80u;}else if((b&0xF0u)==0xE0u){n=3;c=b&15;m=0x800u;}else if(b>=0xF0u&&b<=0xF4u){n=4;c=b&7;m=0x10000u;}else return 0;if(l-p<n)return 0;for(size_t i=1;i<n;i++){uint8_t x=s[p+i];if((x&0xC0u)!=0x80u)return 0;c=(c<<6)|(x&63);}return(c<m||c>0x10FFFFu||(c>=0xD800u&&c<=0xDFFFu))?0:n;}
+#if defined(_WIN32) && defined(__GNUC__)
+#define VLC_JIT_HELPER __attribute__((noinline)) VLC_JIT_ABI
+#else
+#define VLC_JIT_HELPER VLC_JIT_ABI
+#endif
+static inline size_t jit_any_u8_c(const uint8_t *s,size_t l,size_t p,bool d){uint8_t b=s[p];if(b<0x80u)return(b==10&&!d)?0:1;size_t n;uint32_t c,m;if(b>=0xC2u&&b<=0xDFu){n=2;c=b&31;m=0x80u;}else if((b&0xF0u)==0xE0u){n=3;c=b&15;m=0x800u;}else if(b>=0xF0u&&b<=0xF4u){n=4;c=b&7;m=0x10000u;}else return 0;if(l-p<n)return 0;for(size_t i=1;i<n;i++){uint8_t x=s[p+i];if((x&0xC0u)!=0x80u)return 0;c=(c<<6)|(x&63);}return(c<m||c>0x10FFFFu||(c>=0xD800u&&c<=0xDFFFu))?0:n;}
+static VLC_JIT_HELPER size_t jit_any_u8(const uint8_t *s,size_t l,size_t p,bool d){return jit_any_u8_c(s,l,p,d);}
 static void emit_any_u8(jit_buf_t *b,bool d){uint8_t p[]={0x51,0x52,0x56,0x41,0x50,0x41,0x51,0x41,0x52,0x41,0x53,0x48,0x83,0xEC,8,0x4C,0x89,0xE7,0x4C,0x89,0xEE,0x48,0x89,0xDA,0xB9};for(size_t i=0;i<sizeof(p);i++)emit_b(b,p[i]);emit_u32(b,d?1:0);emit_b(b,0x48);emit_b(b,0xB8);emit_u64(b,(uint64_t)(uintptr_t)jit_any_u8);uint8_t q[]={0xFF,0xD0,0x48,0x83,0xC4,8,0x41,0x5B,0x41,0x5A,0x41,0x59,0x41,0x58,0x5E,0x5A,0x59};for(size_t i=0;i<sizeof(q);i++)emit_b(b,q[i]);}
-static VLC_JIT_ABI size_t jit_utf8_char_step(const uint8_t *s, size_t len, size_t sp, uint32_t folded_cp) {
+static VLC_JIT_HELPER size_t jit_utf8_char_step(const uint8_t *s, size_t len, size_t sp, uint32_t folded_cp) {
     uint32_t cp;
-    size_t n = jit_any_u8(s, len, sp, true);
+    size_t n = jit_any_u8_c(s, len, sp, true);
     if (n == 0) return 0;
     if (n == 1) cp = s[sp];
     else if (n == 2) cp = ((uint32_t)(s[sp] & 0x1Fu) << 6) | (s[sp + 1] & 0x3Fu);
@@ -106,11 +112,11 @@ static VLC_JIT_ABI size_t jit_utf8_char_step(const uint8_t *s, size_t len, size_
     return (unicode_case_fold(cp) == folded_cp) ? n : 0;
 }
 
-static VLC_JIT_ABI size_t jit_newline_step(const uint8_t *s, size_t len, size_t sp, uint32_t unused) {
+static VLC_JIT_HELPER size_t jit_newline_step(const uint8_t *s, size_t len, size_t sp, uint32_t unused) {
     (void)unused;
     if (s[sp] == '\r') return (sp + 1 < len && s[sp + 1] == '\n') ? 2u : 1u;
     uint32_t cp;
-    size_t n = jit_any_u8(s, len, sp, true);
+    size_t n = jit_any_u8_c(s, len, sp, true);
     if (n == 0) return 0;
     if (n == 1) cp = s[sp];
     else if (n == 2) cp = ((uint32_t)(s[sp] & 0x1Fu) << 6) | (s[sp + 1] & 0x3Fu);
@@ -119,14 +125,14 @@ static VLC_JIT_ABI size_t jit_newline_step(const uint8_t *s, size_t len, size_t 
     return (cp == 0x0Au || cp == 0x0Bu || cp == 0x0Cu || cp == 0x85u || cp == 0x2028u || cp == 0x2029u) ? n : 0;
 }
 
-static VLC_JIT_ABI size_t jit_grapheme_step(const uint8_t *s, size_t len, size_t sp, uint32_t unused) {
+static VLC_JIT_HELPER size_t jit_grapheme_step(const uint8_t *s, size_t len, size_t sp, uint32_t unused) {
     (void)unused;
     size_t cur = sp;
-    size_t n = jit_any_u8(s, len, cur, true);
+    size_t n = jit_any_u8_c(s, len, cur, true);
     if (n == 0) return 0;
     cur += n;
     while (cur < len) {
-        size_t mn = jit_any_u8(s, len, cur, true);
+        size_t mn = jit_any_u8_c(s, len, cur, true);
         if (mn == 0) break;
         uint32_t mcp;
         if (mn == 1) mcp = s[cur];
@@ -151,7 +157,7 @@ static void emit_call_step4(jit_buf_t *b, jit_step4_fn fn, uint32_t arg4) {
 }
 
 static size_t jit_decode_cp(const uint8_t *s, size_t len, size_t p, uint32_t *out_cp) {
-    size_t n = jit_any_u8(s, len, p, true);
+    size_t n = jit_any_u8_c(s, len, p, true);
     if (n == 0) return 0;
     if (n == 1) *out_cp = s[p];
     else if (n == 2) *out_cp = ((uint32_t)(s[p] & 0x1Fu) << 6) | (s[p + 1] & 0x3Fu);
@@ -160,7 +166,7 @@ static size_t jit_decode_cp(const uint8_t *s, size_t len, size_t p, uint32_t *ou
     return n;
 }
 
-static VLC_JIT_ABI size_t jit_uprop_step(const uint8_t *s, size_t len, size_t sp, uint32_t pid) {
+static VLC_JIT_HELPER size_t jit_uprop_step(const uint8_t *s, size_t len, size_t sp, uint32_t pid) {
     uint32_t cp;
     size_t n = jit_decode_cp(s, len, sp, &cp);
     return (n > 0 && unicode_prop_match((int)(int32_t)pid, cp)) ? n : 0;
@@ -185,11 +191,11 @@ static size_t jit_match_span(const uint8_t *s, size_t len, size_t sp, size_t gs,
     return p2 - sp;
 }
 
-static VLC_JIT_ABI size_t jit_backref_step(const uint8_t *s, size_t len, size_t sp, const size_t *slots, uint32_t gid, uint32_t flags) {
+static VLC_JIT_HELPER size_t jit_backref_step(const uint8_t *s, size_t len, size_t sp, const size_t *slots, uint32_t gid, uint32_t flags) {
     return jit_match_span(s, len, sp, slots[gid * 2u], slots[gid * 2u + 1u], flags);
 }
 
-static VLC_JIT_ABI size_t jit_named_backref_step(const uint8_t *s, size_t len, size_t sp, const size_t *slots, const RegexNamedGroup *ng, uint32_t flags) {
+static VLC_JIT_HELPER size_t jit_named_backref_step(const uint8_t *s, size_t len, size_t sp, const size_t *slots, const RegexNamedGroup *ng, uint32_t flags) {
     if (!ng) return (size_t)-1;
     for (int k = ng->count - 1; k >= 0; k--) {
         size_t g = (size_t)ng->groupIds[k];
@@ -216,7 +222,7 @@ static void emit_call_backref(jit_buf_t *b, bool is_named, uint64_t arg5, uint32
     for (size_t i = 0; i < sizeof(q); i++) emit_b(b, q[i]);
 }
 
-static VLC_JIT_ABI size_t jit_lookbehind_step(const uint8_t *s, size_t sp, uint32_t steps) {
+static VLC_JIT_HELPER size_t jit_lookbehind_step(const uint8_t *s, size_t sp, uint32_t steps) {
     size_t cur = sp;
     while (steps > 0) {
         if (cur == 0) return (size_t)-1;
@@ -239,7 +245,7 @@ static void emit_call_lookbehind(jit_buf_t *b, uint32_t steps) {
     for (size_t i = 0; i < sizeof(q); i++) emit_b(b, q[i]);
 }
 
-static VLC_JIT_ABI size_t jit_cond_check(const size_t *slots, const vlc_bytecode_prog_t *prog, uint32_t ch, uint32_t slot) {
+static VLC_JIT_HELPER size_t jit_cond_check(const size_t *slots, const vlc_bytecode_prog_t *prog, uint32_t ch, uint32_t slot) {
     if (ch == 0) {
         size_t g = (size_t)slot;
         return (g <= 31u && slots[g * 2u] != (size_t)-1 && slots[g * 2u + 1u] != (size_t)-1) ? 1u : 0u;
