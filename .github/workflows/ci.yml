@@ -8,6 +8,7 @@ on:
 
 jobs:
   build-linux:
+    name: Ubuntu (Linux)
     runs-on: ubuntu-latest
 
     steps:
@@ -24,4 +25,37 @@ jobs:
           autoreconf -i
           ./configure
           make -j$(nproc)
-          make check
+          make check VERBOSE=1
+
+  build-windows:
+    name: Windows Native (MSYS2 / UCRT64)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSYS2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            autoconf
+            automake
+            libtool
+            make
+            flex
+            bison
+            pkgconf
+            mingw-w64-ucrt-x86_64-gcc
+
+      - name: Build and run test suite
+        run: |
+          autoreconf -i
+          ./configure
+          make -j$(nproc)
+          make check VERBOSE=1
