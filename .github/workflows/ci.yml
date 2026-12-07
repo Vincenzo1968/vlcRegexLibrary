@@ -52,6 +52,7 @@ jobs:
             bison
             pkgconf
             mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-pcre2
 
       - name: Build and run test suite
         run: |
