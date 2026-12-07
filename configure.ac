@@ -1,6 +1,6 @@
 #                                               -*- Autoconf -*-
 AC_PREREQ([2.69])
-AC_INIT([vlcRegexLibrary], 1.0.0, [vincenzolocicero68@gmail.com])
+AC_INIT([vlcRegexLibrary], 1.0.1, [vincenzolocicero68@gmail.com])
 AC_CONFIG_AUX_DIR([build-aux])
 AC_CONFIG_MACRO_DIR([m4])
 AM_INIT_AUTOMAKE([foreign -Wall -Werror subdir-objects])
