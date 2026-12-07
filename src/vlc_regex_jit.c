@@ -389,6 +389,10 @@ vlc_jit_prog_t *vlc_jit_compile(const vlc_bytecode_prog_t *prog) {
     emit_b(&b, 0x53); emit_b(&b, 0x41); emit_b(&b, 0x54); emit_b(&b, 0x41); emit_b(&b, 0x55);
     emit_b(&b, 0x41); emit_b(&b, 0x56); emit_b(&b, 0x41); emit_b(&b, 0x57);
     emit_b(&b, 0x48); emit_b(&b, 0x81); emit_b(&b, 0xEC); emit_u32(&b, 3656u);
+#if defined(_WIN32)
+    /* Touch [rsp] to trigger Windows stack guard page commit (frame < 4096 bytes) */
+    emit_b(&b, 0x48); emit_b(&b, 0x89); emit_b(&b, 0x04); emit_b(&b, 0x24);
+#endif
     emit_b(&b, 0x4C); emit_b(&b, 0x89); emit_b(&b, 0x04); emit_b(&b, 0x24);
     emit_b(&b, 0x4C); emit_b(&b, 0x89); emit_b(&b, 0x4C); emit_b(&b, 0x24); emit_b(&b, 0x08);
     emit_b(&b, 0x48); emit_b(&b, 0x8B); emit_b(&b, 0x84); emit_b(&b, 0x24); emit_u32(&b, 3704u);
