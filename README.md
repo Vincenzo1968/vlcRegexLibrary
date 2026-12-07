@@ -100,14 +100,14 @@ This installs:
 
 The library builds with MinGW-w64 (GCC or Clang), including the x86_64 JIT: the generated code keeps the System V calling convention and the entry point and the C helpers it calls are declared `sysv_abi`, while executable memory comes from `VirtualAlloc`/`VirtualProtect`. MSVC is not supported.
 
-**Test status.** The Windows build has been cross-compiled on Ubuntu 24.04.5 LTS with `gcc-mingw-w64-x86-64` and tested under **wine 9.0**; it has *not* been tested on a real Windows system. From Linux you can repeat the test with:
+**Test status.** Every push is built and tested on **real Windows x86_64** (GitHub Actions, `windows-latest`, MSYS2 UCRT64): full build, `test_libvlcregex` and the differential tests against PCRE2 (`test_diff_pcre2`), alongside the Ubuntu job (see `.github/workflows/ci.yml`). The Windows build was also cross-compiled on Ubuntu 24.04.5 LTS with `gcc-mingw-w64-x86-64` and tested under **wine 9.0**; you can repeat that check from Linux with:
 
 ```bash
 sudo apt install gcc-mingw-w64-x86-64 wine64
 test_script/test_wine.sh
 ```
 
-If you try it on real Windows (MSYS2/MinGW-w64), please report the result, positive or negative, by opening an issue or writing to the author: it is very welcome.
+Wine alone did not reveal everything: only real Windows exposed the need to probe the stack guard pages in the JIT prologue and to keep the `sysv_abi` helpers from being inlined across calling conventions. If you use the library on Windows and run into problems, please open an issue.
 
 ## Quick Start (C API)
 
@@ -185,7 +185,7 @@ gcc example.c $(pkg-config --cflags --libs vlcregex) -o example
 Possible improvements, in order of importance.
 
 1. **Capture-group edge cases.** In a few very unusual patterns (nested quantified groups combined with backreferences to the group itself) a capture group can be reported as set where PCRE2 leaves it unset, or with a different span. The overall match is unaffected. Differential testing against PCRE2 found these only in randomly generated patterns; they still need to be minimized and fixed.
-2. **Other architectures and platforms.** The JIT is x86_64 only (supporting virtually the entire PCRE2 feature set including literals, classes, Unicode ranges/properties `\p{..}`, `\R`, `\X`, `\C`, alternation, quantifiers, nullable loops, atomic groups/possessives, anchors, word boundaries, backreferences, lookarounds, conditionals, control verbs, and up to 31 capture groups); other platforms and recursive subroutines (`(?R)`, `(?1)`, `(?&name)`) use the VM automatically. The Windows build (MinGW-w64) has been tested under wine only, not yet on real Windows.
+2. **Other architectures and platforms.** The JIT is x86_64 only (supporting virtually the entire PCRE2 feature set including literals, classes, Unicode ranges/properties `\p{..}`, `\R`, `\X`, `\C`, alternation, quantifiers, nullable loops, atomic groups/possessives, anchors, word boundaries, backreferences, lookarounds, conditionals, control verbs, and up to 31 capture groups); other platforms and recursive subroutines (`(?R)`, `(?1)`, `(?&name)`) use the VM automatically. The Windows build (MinGW-w64) is tested in CI on real Windows (MSYS2 UCRT64) and under wine.
 3. **Wider differential testing.** Extend the random pattern generator with recursion, conditionals, backtracking verbs, `\p{Script}`, `\X` and branch reset groups, and run the tests under ASan/UBSan in addition to Valgrind.
 
 ## License
