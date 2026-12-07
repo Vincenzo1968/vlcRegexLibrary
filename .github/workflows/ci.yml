@@ -53,10 +53,11 @@ jobs:
             pkgconf
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-pcre2
+            mingw-w64-ucrt-x86_64-gdb
 
       - name: Build and run test suite
         run: |
           autoreconf -i
           ./configure
           make -j$(nproc)
-          make check VERBOSE=1
+          make check VERBOSE=1 || { cat tests/test_libvlcregex.log || true; PATH="src/.libs:$PATH" gdb -batch -ex "run" -ex "bt" ./tests/.libs/test_libvlcregex.exe; exit 1; }
