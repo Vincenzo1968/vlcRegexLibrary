@@ -4,6 +4,13 @@
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
+#ifdef _WIN32
+static int rand_r(unsigned int *seed) {
+    *seed = (*seed * 1103515245U + 12345U) & 0x7fffffffU;
+    return (int)(*seed);
+}
+#endif
+
 #include <string.h>
 
 static int run_pcre2(const char *pat, const char *subj, size_t subj_len, size_t *out_ov, size_t ov_pairs) {
