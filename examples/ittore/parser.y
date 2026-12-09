@@ -20,6 +20,12 @@
    along with retoit.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+%code top {
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic ignored "-Wunused-but-set-variable"
+#endif
+}
+
 %define api.pure full
 %locations
 %define parse.lac full
