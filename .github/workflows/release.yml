@@ -1,0 +1,84 @@
+name: Release Packages
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-deb:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential autoconf automake libtool flex bison pkg-config libpcre2-dev debhelper-compat devscripts dpkg-dev
+      - name: Build dist tarball and .deb
+        run: |
+          autoreconf -fi && ./configure && make dist
+          mkdir -p /tmp/deb-build
+          TARBALL=$(ls vlcregexlibrary-*.tar.gz)
+          VER=$(echo "$TARBALL" | sed -E "s/vlcregexlibrary-(.*)\.tar\.gz/\1/")
+          cp "$TARBALL" "/tmp/deb-build/vlcregex_${VER}.orig.tar.gz"
+          tar xzf "$TARBALL" -C /tmp/deb-build
+          cp -r packaging/debian "/tmp/deb-build/vlcregexlibrary-${VER}/"
+          cd "/tmp/deb-build/vlcregexlibrary-${VER}" && dpkg-buildpackage -us -uc -b
+      - uses: softprops/action-gh-release@v3
+        with:
+          files: |
+            vlcregexlibrary-*.tar.gz
+            /tmp/deb-build/*.deb
+
+  build-rpm:
+    runs-on: ubuntu-24.04
+    container:
+      image: fedora:latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install RPM build dependencies
+        run: dnf install -y rpm-build autoconf automake gcc libtool make flex bison pcre2-devel pkgconfig git tar gzip
+      - name: Build .rpm packages
+        run: |
+          mkdir -p $HOME/rpmbuild/{SOURCES,SPECS}
+          VER=$(grep -E "^Version:" packaging/rpm/vlcregex.spec | awk "{print \$2}")
+          tar --exclude=.git --exclude=.github --transform="s,^\.,vlcRegexLibrary-${VER}," -czf "$HOME/rpmbuild/SOURCES/vlcRegexLibrary-${VER}.tar.gz" .
+          cp packaging/rpm/vlcregex.spec $HOME/rpmbuild/SPECS/
+          rpmbuild -bb $HOME/rpmbuild/SPECS/vlcregex.spec
+          cp $HOME/rpmbuild/RPMS/*/*.rpm .
+      - uses: softprops/action-gh-release@v3
+        with:
+          files: "*.rpm"
+
+  build-win64:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-pcre2
+            autoconf automake libtool make flex bison pkgconf zip
+      - name: Build and package Windows x64 zip
+        run: |
+          autoreconf -fi
+          ./configure --prefix=/tmp/win-pkg
+          make -j"$(nproc)" && make install
+          VER=$(grep -E "^Version:" packaging/rpm/vlcregex.spec | awk "{print \$2}")
+          mkdir -p "vlcregex-${VER}-win64"
+          cp -r /tmp/win-pkg/bin /tmp/win-pkg/include /tmp/win-pkg/lib LICENSE README.md docs "vlcregex-${VER}-win64/"
+          cp /ucrt64/bin/libwinpthread-1.dll /ucrt64/bin/libgcc_s_seh-1.dll "vlcregex-${VER}-win64/bin/" 2>/dev/null || true
+          zip -r "vlcregex-${VER}-win64.zip" "vlcregex-${VER}-win64"
+      - uses: softprops/action-gh-release@v3
+        with:
+          files: "vlcregex-*-win64.zip"

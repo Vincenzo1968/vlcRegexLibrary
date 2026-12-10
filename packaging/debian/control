@@ -1,0 +1,48 @@
+Source: vlcregex
+Section: libs
+Priority: optional
+Maintainer: Vincenzo Lo Cicero <vincenzolocicero68@gmail.com>
+Build-Depends:
+ bison,
+ debhelper-compat (= 13),
+ flex,
+ libpcre2-dev,
+ pkgconf,
+Standards-Version: 4.6.2
+Homepage: https://github.com
+Rules-Requires-Root: no
+
+Package: libvlcregex2
+Architecture: any
+Multi-Arch: same
+Depends:
+ ${misc:Depends},
+ ${shlibs:Depends},
+Description: fast UTF-8 regular expression engine with bytecode VM and JIT
+ vlcRegexLibrary is a standalone C regular expression library featuring a
+ PCRE-compatible parser, a bytecode VM, and an x86_64 JIT compiler.
+ .
+ This package contains the shared runtime library.
+
+Package: libvlcregex-dev
+Section: libdevel
+Architecture: any
+Multi-Arch: same
+Depends:
+ libvlcregex2 (= ${binary:Version}),
+ ${misc:Depends},
+Description: development files for libvlcregex
+ vlcRegexLibrary is a standalone C regular expression library featuring a
+ PCRE-compatible parser, a bytecode VM, and an x86_64 JIT compiler.
+ .
+ This package contains the C headers, static library, and pkg-config metadata.
+
+Package: vlcregex-tools
+Section: utils
+Architecture: any
+Depends:
+ ${misc:Depends},
+ ${shlibs:Depends},
+Description: command-line utilities for vlcRegexLibrary (retoit and ittore)
+ Provides retoit (translates regular expressions into readable Italian) and
+ ittore (translates structured Italian descriptions back into regex syntax).

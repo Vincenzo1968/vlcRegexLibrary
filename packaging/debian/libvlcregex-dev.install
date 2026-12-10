@@ -1,0 +1,4 @@
+usr/include/vlcregex/*
+usr/lib/*/libvlcregex.a
+usr/lib/*/libvlcregex.so
+usr/lib/*/pkgconfig/vlcregex.pc
