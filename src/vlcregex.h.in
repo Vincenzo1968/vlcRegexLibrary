@@ -42,9 +42,16 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+#if defined(__has_include) && __has_include("ast.h")
+#define VLCREGEX_HAS_INTERNAL_HEADERS 1
 #include "ast.h"
 #include "vlc_regex_parser.h"
 #include "vlc_regex_compile.h"
+#else
+#define VLCREGEX_HAS_INTERNAL_HEADERS 0
+typedef struct _RegexError { int hasError; int line; int firstColumn; int lastColumn; char message[1024]; } RegexError;
+typedef struct _RegexAstResult { void *_opaque[16]; } RegexAstResult;
+#endif
 
 /* ---- internal portability helpers (used by the JIT and the VM) ---- */
 
@@ -177,6 +184,7 @@ int  vlcregex_parse(const char *pattern, size_t len,
                     RegexAstResult *outResult, RegexError *outError);
 void vlcregex_ast_free(RegexAstResult *result);
 
+#if VLCREGEX_HAS_INTERNAL_HEADERS
 vlc_bytecode_prog_t *vlc_regex_compile_ast(AstArena *arena,
                                            const nodeType *ast_root,
                                            uint32_t capture_count);
@@ -247,6 +255,7 @@ int vlc_jit_exec(const vlc_jit_prog_t *jit,
                  size_t ovector_size);
 
 void vlc_jit_free(vlc_jit_prog_t *jit);
+#endif /* VLCREGEX_HAS_INTERNAL_HEADERS */
 
 #ifdef __cplusplus
 }
