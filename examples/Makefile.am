@@ -1,5 +1,5 @@
 SUBDIRS = ittore
-AM_CFLAGS = -Wall -Wextra -pedantic -O3
+AM_CFLAGS = -Wall -Wextra -pedantic
 AM_CPPFLAGS = -I$(top_builddir)/include
 
 bin_PROGRAMS = retoit

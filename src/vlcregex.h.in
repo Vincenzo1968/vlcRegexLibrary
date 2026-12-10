@@ -73,6 +73,20 @@ extern "C" {
 #endif
 
 /* ======================================================================
+ * 0. VERSION & ABI COMPATIBILITY
+ * ====================================================================== */
+#define VLCREGEX_VERSION_MAJOR @VLCREGEX_VERSION_MAJOR@
+#define VLCREGEX_VERSION_MINOR @VLCREGEX_VERSION_MINOR@
+#define VLCREGEX_VERSION_PATCH @VLCREGEX_VERSION_PATCH@
+
+const char *vlcregex_get_version(void);
+void        vlcregex_get_version_numbers(int32_t *major, int32_t *minor, int32_t *patch);
+int         vlcregex_is_compatible(int32_t req_major, int32_t req_minor, int32_t req_patch);
+
+#define VLCREGEX_CHECK_ABI() \
+    vlcregex_is_compatible(VLCREGEX_VERSION_MAJOR, VLCREGEX_VERSION_MINOR, VLCREGEX_VERSION_PATCH)
+
+/* ======================================================================
  * 1. HIGH-LEVEL API
  * ====================================================================== */
 

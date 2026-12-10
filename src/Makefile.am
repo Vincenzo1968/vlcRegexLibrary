@@ -1,4 +1,4 @@
-AM_CFLAGS = -Wall -Wextra -pedantic -O3
+AM_CFLAGS = -Wall -Wextra -pedantic
 AM_YACC = bison
 AM_YFLAGS = -vd -o parser.c
 AM_LFLAGS = -f -L -Ca
@@ -14,8 +14,7 @@ libvlcregex_la_SOURCES = \
 	vlc_regex_parser.c vlc_regex_parser.h \
 	vlc_regex_compile.c vlc_regex_compile.h \
 	vlc_regex_vm.c vlc_regex_vm.h \
-	vlc_regex_jit.c vlc_regex_jit.h \
-	vlcregex.h
+	vlc_regex_jit.c vlc_regex_jit.h
 
 libvlcregex_la_LDFLAGS = -version-info 2:0:0 -no-undefined
 

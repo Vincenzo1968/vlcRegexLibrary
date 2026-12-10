@@ -26,6 +26,36 @@
 #include "vlcregex.h"
 #include "parser.h"
 #include "lexer.h"
+#ifdef HAVE_CONFIG_H
+#include "config.h"
+#endif
+
+#ifndef VERSION
+#define VERSION "0.0.0"
+#endif
+
+const char *vlcregex_get_version(void)
+{
+	return VERSION;
+}
+
+void vlcregex_get_version_numbers(int32_t *major, int32_t *minor, int32_t *patch)
+{
+	if ( major ) *major = VLCREGEX_VERSION_MAJOR;
+	if ( minor ) *minor = VLCREGEX_VERSION_MINOR;
+	if ( patch ) *patch = VLCREGEX_VERSION_PATCH;
+}
+
+int vlcregex_is_compatible(int32_t req_major, int32_t req_minor, int32_t req_patch)
+{
+	if ( VLCREGEX_VERSION_MAJOR != req_major )
+		return 0;
+	if ( VLCREGEX_VERSION_MINOR > req_minor )
+		return 1;
+	if ( VLCREGEX_VERSION_MINOR < req_minor )
+		return 0;
+	return (VLCREGEX_VERSION_PATCH >= req_patch) ? 1 : 0;
+}
 
 int yyparse(void *scanner, nodeType **pTree, char const *szInput, int *countGroups);
 

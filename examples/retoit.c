@@ -919,6 +919,13 @@ int main ( int argc, char * argv[] )
 	TranslateParams tParams;
 	int bBegin = 0, bEnd = 0;
 
+	if ( !VLCREGEX_CHECK_ABI() )
+	{
+		fprintf(stderr, "ERROR: incompatible libvlcregex version (header %d.%d.%d, runtime %s).\n",
+		        VLCREGEX_VERSION_MAJOR, VLCREGEX_VERSION_MINOR, VLCREGEX_VERSION_PATCH, vlcregex_get_version());
+		return EXIT_FAILURE;
+	}
+
 	if ( argc != 2 )
 	{
 		fprintf(stderr, "Usage: %s regexp\n", argv[0]);

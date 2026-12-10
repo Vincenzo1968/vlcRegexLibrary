@@ -64,3 +64,4 @@ examples/bench_vlcregex
 examples/ittore/ittore
 /include
 /vlcregex.pc
+src/vlcregex.h

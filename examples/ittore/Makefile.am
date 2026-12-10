@@ -1,5 +1,5 @@
-AM_CFLAGS = -Wall -Wextra -pedantic -O3
-AM_CPPFLAGS = -I$(top_srcdir)/src
+AM_CFLAGS = -Wall -Wextra -pedantic
+AM_CPPFLAGS = -I$(top_srcdir)/src -I$(top_builddir)/src
 AM_YACC = bison
 AM_YFLAGS = -vd -o parser.c
 AM_LFLAGS = -f -L -Ca
