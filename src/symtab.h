@@ -2,7 +2,7 @@
    Copyright (C) 2013-2026 Vincenzo Lo Cicero
    Author: Vincenzo Lo Cicero.
    e-mail: vincenzolocicero68@gmail.com
-       
+
    This file is part of vlcRegexLibrary.
 
    vlcRegexLibrary is free software: you can redistribute it and/or modify
@@ -41,10 +41,10 @@ typedef struct tagHashTable
 	struct tagHashTable *next;
 } HashTable;
 
-HashTable* htNewNode(char *Key, char *szFrom, char *szTo);
+HashTable *htNewNode(char *Key, char *szFrom, char *szTo);
 int htFind(HashTable **pHashTable, char *Key, HashTable **pDati);
 int htInsert(HashTable **pHashTable, char *Key, char *szFrom, char *szTo);
-void htFreeList(HashTable* first);
-void htFree(HashTable** pHashTable);
+void htFreeList(HashTable *first);
+void htFree(HashTable **pHashTable);
 
 #endif // SYMTAB_H

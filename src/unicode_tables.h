@@ -2,7 +2,7 @@
    Copyright (C) 2013-2026 Vincenzo Lo Cicero
    Author: Vincenzo Lo Cicero.
    e-mail: vincenzolocicero68@gmail.com
-       
+
    This file is part of vlcRegexLibrary.
 
    vlcRegexLibrary is free software: you can redistribute it and/or modify
@@ -21,7 +21,6 @@
 
 #ifndef UNICODE_TABLES_H
 #define UNICODE_TABLES_H
-
 
 typedef enum _UnicodePropertiesType
 {

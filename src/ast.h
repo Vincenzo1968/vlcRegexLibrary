@@ -2,7 +2,7 @@
    Copyright (C) 2013-2026 Vincenzo Lo Cicero
    Author: Vincenzo Lo Cicero.
    e-mail: vincenzolocicero68@gmail.com
-       
+
    This file is part of vlcRegexLibrary.
 
    vlcRegexLibrary is free software: you can redistribute it and/or modify
@@ -22,7 +22,6 @@
 #ifndef AST_H
 #define AST_H
 
-
 #define UNUSED(x) (void)(x)
 
 #include <stdint.h>
@@ -32,8 +31,8 @@
 #include "arena.h"
 
 typedef enum _enumTipo1
-{	
-	AST_OR,	
+{
+	AST_OR,
 	AST_CONCATENATION,
 	AST_STAR,
 	AST_PLUS,
@@ -42,14 +41,14 @@ typedef enum _enumTipo1
 	AST_LAZY_STAR,
 	AST_LAZY_PLUS,
 	AST_LAZY_QUESTION,
-	AST_LAZY_REPRANGE,	
+	AST_LAZY_REPRANGE,
 	AST_POSSESSIVE_STAR,
 	AST_POSSESSIVE_PLUS,
 	AST_POSSESSIVE_QUESTION,
 	AST_POSSESSIVE_REPRANGE,
 	AST_RANGE,
 	AST_GROUP,
-	//AST_LOOKAROUND,
+	// AST_LOOKAROUND,
 	AST_CONTROL_CHAR,
 	AST_ATOMIC_GROUP,
 	AST_BRANCH_RESET_GROUP,
@@ -109,15 +108,15 @@ typedef enum _enumTipo1
 	AST_UNICODE_SCRIPT,
 	AST_UNICODE_SCRIPT_NEG,
 	AST_UNICODE_BLOCK,
-	AST_UNICODE_BLOCK_NEG,	
-    AST_INTEGER,
-    AST_ANY,
-    AST_UNICODE_ANY,
-    AST_CODE_UNIT,
-    AST_BACKREF,
-    AST_REL_BACKREF,
-    AST_ANCHOR_BEGIN,
-    AST_ANCHOR_END
+	AST_UNICODE_BLOCK_NEG,
+	AST_INTEGER,
+	AST_ANY,
+	AST_UNICODE_ANY,
+	AST_CODE_UNIT,
+	AST_BACKREF,
+	AST_REL_BACKREF,
+	AST_ANCHOR_BEGIN,
+	AST_ANCHOR_END
 } enumTipo1;
 
 typedef union _Valore
@@ -125,10 +124,14 @@ typedef union _Valore
 	char *strVal;
 	char cVal;
 	char utf8Val[5];
-    int iVal;
+	int iVal;
 } Valore;
 
-typedef enum  _nodeEnum { typeCon, typeOpr } nodeEnum;
+typedef enum _nodeEnum
+{
+	typeCon,
+	typeOpr
+} nodeEnum;
 
 // constants
 typedef struct _conNodeType
@@ -139,14 +142,14 @@ typedef struct _conNodeType
 // operators
 typedef struct _oprNodeType
 {
-    int oper;                   // operator
-    int nops;                   // number of operands
-    struct nodeTypeTag *op[1];  // operands (expandable)
+	int oper;				   // operator
+	int nops;				   // number of operands
+	struct nodeTypeTag *op[1]; // operands (expandable)
 } oprNodeType;
 
 typedef struct nodeTypeTag
 {
-    nodeEnum type;              // type of node
+	nodeEnum type; // type of node
 	int type1;
 	int groupId;
 	uint32_t codepoint;
@@ -155,13 +158,13 @@ typedef struct nodeTypeTag
 	int firstCol;
 	int lastCol;
 
-    // union must be last entry in nodeType
-    // because operNodeType may dynamically increase
-    union
+	// union must be last entry in nodeType
+	// because operNodeType may dynamically increase
+	union
 	{
-        conNodeType con;        // constants
-        oprNodeType opr;        // operators
-    } u;
+		conNodeType con; // constants
+		oprNodeType opr; // operators
+	} u;
 } nodeType;
 
 typedef struct _GroupFrame
@@ -220,8 +223,7 @@ typedef struct _TranslateParams
 	int bInSet;
 } TranslateParams;
 
-
-// prototypes 
+// prototypes
 nodeType *con(AstArena *pArena, int t1, Valore value);
 nodeType *conStr(AstArena *pArena, int t1, char *ownedStr);
 nodeType *opr(AstArena *pArena, int oper, int nops, ...);
@@ -229,4 +231,4 @@ nodeType *opr(AstArena *pArena, int oper, int nops, ...);
 void initTranslateParams(TranslateParams *pParams);
 void translate(nodeType *pTree, TranslateParams *pParams);
 
-#endif // AST_H 
+#endif // AST_H

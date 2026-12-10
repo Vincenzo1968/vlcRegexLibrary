@@ -2,7 +2,7 @@
    Copyright (C) 2013-2026 Vincenzo Lo Cicero
    Author: Vincenzo Lo Cicero.
    e-mail: vincenzolocicero68@gmail.com
-       
+
    This file is part of vlcRegexLibrary.
 
    vlcRegexLibrary is free software: you can redistribute it and/or modify
@@ -28,8 +28,8 @@
 typedef struct _RegexNamedGroup
 {
 	const char *name;
-	const int  *groupIds;
-	int         count;
+	const int *groupIds;
+	int count;
 } RegexNamedGroup;
 
 typedef struct _RegexAstResult
@@ -41,5 +41,4 @@ typedef struct _RegexAstResult
 	int namedGroupCount;
 } RegexAstResult;
 
-
-#endif // VLC_REGEX_PARSER_H 
+#endif // VLC_REGEX_PARSER_H

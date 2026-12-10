@@ -2,7 +2,7 @@
    Copyright (C) 2013-2026 Vincenzo Lo Cicero
    Author: Vincenzo Lo Cicero.
    e-mail: vincenzolocicero68@gmail.com
-       
+
    This file is part of vlcRegexLibrary.
 
    vlcRegexLibrary is free software: you can redistribute it and/or modify
@@ -41,18 +41,21 @@ const char *vlcregex_get_version(void)
 
 void vlcregex_get_version_numbers(int32_t *major, int32_t *minor, int32_t *patch)
 {
-	if ( major ) *major = VLCREGEX_VERSION_MAJOR;
-	if ( minor ) *minor = VLCREGEX_VERSION_MINOR;
-	if ( patch ) *patch = VLCREGEX_VERSION_PATCH;
+	if (major)
+		*major = VLCREGEX_VERSION_MAJOR;
+	if (minor)
+		*minor = VLCREGEX_VERSION_MINOR;
+	if (patch)
+		*patch = VLCREGEX_VERSION_PATCH;
 }
 
 int vlcregex_is_compatible(int32_t req_major, int32_t req_minor, int32_t req_patch)
 {
-	if ( VLCREGEX_VERSION_MAJOR != req_major )
+	if (VLCREGEX_VERSION_MAJOR != req_major)
 		return 0;
-	if ( VLCREGEX_VERSION_MINOR > req_minor )
+	if (VLCREGEX_VERSION_MINOR > req_minor)
 		return 1;
-	if ( VLCREGEX_VERSION_MINOR < req_minor )
+	if (VLCREGEX_VERSION_MINOR < req_minor)
 		return 0;
 	return (VLCREGEX_VERSION_PATCH >= req_patch) ? 1 : 0;
 }
@@ -64,9 +67,9 @@ static int validate_trailing_backslash(const char *s, size_t len, RegexError *er
 	size_t n = 0;
 	int inQuote = 0;
 
-	if ( !s )
+	if (!s)
 	{
-		if ( err )
+		if (err)
 		{
 			err->hasError = 1;
 			err->line = 1;
@@ -76,14 +79,14 @@ static int validate_trailing_backslash(const char *s, size_t len, RegexError *er
 		}
 		return 0;
 	}
-	if ( len == 0 )
+	if (len == 0)
 		return 1;
 
-	while ( n < len )
+	while (n < len)
 	{
-		if ( inQuote )
+		if (inQuote)
 		{
-			if ( s[n] == '\\' && n + 1 < len && s[n + 1] == 'E' )
+			if (s[n] == '\\' && n + 1 < len && s[n + 1] == 'E')
 			{
 				inQuote = 0;
 				n += 2;
@@ -92,25 +95,25 @@ static int validate_trailing_backslash(const char *s, size_t len, RegexError *er
 			n++;
 			continue;
 		}
-		if ( s[n] != '\\' )
+		if (s[n] != '\\')
 		{
 			n++;
 			continue;
 		}
-		if ( n + 1 >= len )
+		if (n + 1 >= len)
 		{
-			if ( err )
+			if (err)
 			{
 				err->hasError = 1;
 				err->line = 1;
 				err->firstColumn = (int)n;
 				err->lastColumn = (int)n;
 				snprintf(err->message, sizeof(err->message),
-				         "Trailing \"backslash\" character at end of pattern");
+						 "Trailing \"backslash\" character at end of pattern");
 			}
 			return 0;
 		}
-		if ( s[n + 1] == 'Q' )
+		if (s[n + 1] == 'Q')
 		{
 			inQuote = 1;
 			n += 2;
@@ -125,13 +128,13 @@ static int parse_r_digits(const char *s)
 {
 	long n = 0;
 	const char *p;
-	if ( !s || s[0] != 'R' || s[1] < '1' || s[1] > '9' )
+	if (!s || s[0] != 'R' || s[1] < '1' || s[1] > '9')
 		return 0;
-	for ( p = s + 1; *p; p++ )
+	for (p = s + 1; *p; p++)
 	{
-		if ( *p < '0' || *p > '9' )
+		if (*p < '0' || *p > '9')
 			return 0;
-		if ( n > (INT_MAX - (*p - '0')) / 10L )
+		if (n > (INT_MAX - (*p - '0')) / 10L)
 			return 0;
 		n = n * 10L + (*p - '0');
 	}
@@ -141,11 +144,11 @@ static int parse_r_digits(const char *s)
 static int lookup_first_group_id(const MyLexParam *pParam, const char *name)
 {
 	int i;
-	if ( !name )
+	if (!name)
 		return 0;
-	for ( i = 0; i < pParam->namedCount; i++ )
+	for (i = 0; i < pParam->namedCount; i++)
 	{
-		if ( strcmp(pParam->namedList[i].name, name) == 0 && pParam->namedList[i].count > 0 )
+		if (strcmp(pParam->namedList[i].name, name) == 0 && pParam->namedList[i].count > 0)
 			return pParam->namedList[i].ids[0];
 	}
 	return 0;
@@ -158,56 +161,56 @@ static int resolve_named_refs_iter(nodeType *root, const MyLexParam *pParam, int
 	size_t sp = 0;
 	nodeType **stack;
 
-	if ( !root )
+	if (!root)
 		return 1;
 
 	stack = (nodeType **)malloc(cap * sizeof(nodeType *));
-	if ( !stack )
+	if (!stack)
 		return 0;
 
 	stack[sp++] = root;
-	while ( sp > 0 )
+	while (sp > 0)
 	{
 		nodeType *n = stack[--sp];
-		if ( !n )
+		if (!n)
 			continue;
 
-		if ( n->type == typeCon )
+		if (n->type == typeCon)
 		{
-			if ( n->type1 == AST_NAMED_BACKREF ||
-			     n->type1 == AST_NAMED_RECURSE ||
-			     n->type1 == AST_COND_NAMED_RECURSE )
+			if (n->type1 == AST_NAMED_BACKREF ||
+				n->type1 == AST_NAMED_RECURSE ||
+				n->type1 == AST_COND_NAMED_RECURSE)
 			{
 				n->groupId = lookup_first_group_id(pParam, n->u.con.value.strVal);
 			}
-			else if ( n->type1 == AST_COND_GROUP_NAME )
+			else if (n->type1 == AST_COND_GROUP_NAME)
 			{
 				int gid = lookup_first_group_id(pParam, n->u.con.value.strVal);
-				if ( gid == 0 )
+				if (gid == 0)
 				{
 					int rg = parse_r_digits(n->u.con.value.strVal);
-					if ( rg > 0 && rg <= maxGroups )
+					if (rg > 0 && rg <= maxGroups)
 						gid = rg;
 				}
 				n->groupId = gid;
 			}
 		}
-		else if ( n->type == typeOpr )
+		else if (n->type == typeOpr)
 		{
 			int i;
-			for ( i = 0; i < n->u.opr.nops; i++ )
+			for (i = 0; i < n->u.opr.nops; i++)
 			{
-				if ( sp >= cap )
+				if (sp >= cap)
 				{
 					size_t newCap = cap * 2U;
 					nodeType **tmp;
-					if ( newCap < cap || newCap > SIZE_MAX / sizeof(nodeType *) )
+					if (newCap < cap || newCap > SIZE_MAX / sizeof(nodeType *))
 					{
 						free(stack);
 						return 0;
 					}
 					tmp = (nodeType **)realloc(stack, newCap * sizeof(nodeType *));
-					if ( !tmp )
+					if (!tmp)
 					{
 						free(stack);
 						return 0;
@@ -229,12 +232,12 @@ static void free_lex_param_temps(MyLexParam *pParam)
 	int i;
 
 	frFree(&pParam->fwdRefs);
-	if ( pParam->pHT_NamedGroups )
+	if (pParam->pHT_NamedGroups)
 	{
 		htFree(pParam->pHT_NamedGroups);
 		pParam->pHT_NamedGroups = NULL;
 	}
-	for ( i = 0; i < pParam->namedCount; i++ )
+	for (i = 0; i < pParam->namedCount; i++)
 		free(pParam->namedList[i].ids);
 	free(pParam->namedList);
 	pParam->namedList = NULL;
@@ -250,7 +253,7 @@ static void free_lex_param_temps(MyLexParam *pParam)
 }
 
 int vlcregex_parse(const char *pattern, size_t len,
-                RegexAstResult *outResult, RegexError *outError)
+				   RegexAstResult *outResult, RegexError *outError)
 {
 	yyscan_t scanner = NULL;
 	nodeType *pTree = NULL;
@@ -262,15 +265,15 @@ int vlcregex_parse(const char *pattern, size_t len,
 	int ok = 0;
 	RegexNamedGroup *ngArr = NULL;
 
-	if ( !outResult )
+	if (!outResult)
 		return 0;
 
 	memset(outResult, 0, sizeof(*outResult));
 	memset(&localErr, 0, sizeof(localErr));
-	if ( outError )
+	if (outError)
 		memset(outError, 0, sizeof(*outError));
 
-	if ( !validate_trailing_backslash(pattern, len, outError ? outError : &localErr) )
+	if (!validate_trailing_backslash(pattern, len, outError ? outError : &localErr))
 		return 0;
 
 	memset(&lexParam, 0, sizeof(lexParam));
@@ -280,21 +283,21 @@ int vlcregex_parse(const char *pattern, size_t len,
 	arenaInit(&lexParam.arena, 4096);
 
 	lexParam.pHT_NamedGroups = (HashTable **)calloc(HT_SIZE, sizeof(HashTable *));
-	if ( !lexParam.pHT_NamedGroups )
+	if (!lexParam.pHT_NamedGroups)
 	{
 		lexParam.pError->hasError = 1;
 		snprintf(lexParam.pError->message, sizeof(lexParam.pError->message), "out of memory.");
 		goto cleanup;
 	}
 
-	if ( yylex_init_extra(&lexParam, &scanner) != 0 )
+	if (yylex_init_extra(&lexParam, &scanner) != 0)
 	{
 		lexParam.pError->hasError = 1;
 		snprintf(lexParam.pError->message, sizeof(lexParam.pError->message), "failed to initialize scanner.");
 		goto cleanup;
 	}
 
-	if ( len > (size_t)INT_MAX )
+	if (len > (size_t)INT_MAX)
 	{
 		lexParam.pError->hasError = 1;
 		snprintf(lexParam.pError->message, sizeof(lexParam.pError->message), "pattern is too long.");
@@ -306,31 +309,31 @@ int vlcregex_parse(const char *pattern, size_t len,
 	yyset_column(0, scanner);
 
 	ret = yyparse(scanner, &pTree, NULL, &countGroups);
-	if ( ret != 0 || pTree == NULL )
+	if (ret != 0 || pTree == NULL)
 		goto cleanup;
 
-	if ( !resolve_named_refs_iter(pTree, &lexParam, countGroups) )
+	if (!resolve_named_refs_iter(pTree, &lexParam, countGroups))
 	{
 		lexParam.pError->hasError = 1;
 		snprintf(lexParam.pError->message, sizeof(lexParam.pError->message), "out of memory.");
 		goto cleanup;
 	}
 
-	if ( lexParam.namedCount > 0 )
+	if (lexParam.namedCount > 0)
 	{
 		ngArr = (RegexNamedGroup *)arenaAlloc(&lexParam.arena,
-		                                      (size_t)lexParam.namedCount * sizeof(RegexNamedGroup));
-		if ( !ngArr )
+											  (size_t)lexParam.namedCount * sizeof(RegexNamedGroup));
+		if (!ngArr)
 		{
 			lexParam.pError->hasError = 1;
 			snprintf(lexParam.pError->message, sizeof(lexParam.pError->message), "out of memory.");
 			goto cleanup;
 		}
-		for ( i = 0; i < lexParam.namedCount; i++ )
+		for (i = 0; i < lexParam.namedCount; i++)
 		{
 			int cnt = lexParam.namedList[i].count;
 			int *idsCopy = (int *)arenaAlloc(&lexParam.arena, (size_t)cnt * sizeof(int));
-			if ( !idsCopy )
+			if (!idsCopy)
 			{
 				lexParam.pError->hasError = 1;
 				snprintf(lexParam.pError->message, sizeof(lexParam.pError->message), "out of memory.");
@@ -353,7 +356,7 @@ int vlcregex_parse(const char *pattern, size_t len,
 
 cleanup:
 	free_lex_param_temps(&lexParam);
-	if ( scanner )
+	if (scanner)
 		yylex_destroy(scanner);
 	arenaFree(&lexParam.arena);
 	return ok;
@@ -361,7 +364,7 @@ cleanup:
 
 void vlcregex_ast_free(RegexAstResult *result)
 {
-	if ( !result )
+	if (!result)
 		return;
 	arenaFree(&result->arena);
 	memset(result, 0, sizeof(*result));
