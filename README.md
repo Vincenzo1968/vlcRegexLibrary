@@ -79,6 +79,32 @@ test_script/bench_jit                    # vlc-JIT vs PCRE2-JIT
   * `ittore` (*Italian to Regexp*): Reconstructs regular expressions from structured Italian descriptions.
 * `tests/` — Unit tests and PCRE2 differential fuzzing suite verifying AST generation, bytecode VM execution, binary inputs, and memory safety.
 
+## Prebuilt Packages
+
+### Debian / Ubuntu (`.deb`)
+
+Prebuilt `.deb` packages (`libvlcregex2`, `libvlcregex-dev`, and `vlcregex-tools`) are attached to each [GitHub Release](https://github.com/Vincenzo1968/vlcRegexLibrary/releases/latest):
+
+```bash
+sudo apt install ./libvlcregex2_*.deb ./libvlcregex-dev_*.deb ./vlcregex-tools_*.deb
+```
+
+Debian packaging files are maintained under `packaging/debian/`.
+
+### Fedora / RHEL (`.rpm`)
+
+Prebuilt `.rpm` packages (`vlcregex`, `libvlcregex`, and `libvlcregex-devel`) are available on the [GitHub Releases](https://github.com/Vincenzo1968/vlcRegexLibrary/releases/latest) page:
+
+```bash
+sudo dnf install ./libvlcregex-*.rpm ./libvlcregex-devel-*.rpm ./vlcregex-*.rpm
+```
+
+RPM spec files are maintained under `packaging/rpm/`.
+
+### Windows (`x86_64`)
+
+A standalone precompiled archive (`vlcregex-*-win64.zip`) including `retoit.exe`, `ittore.exe`, `libvlcregex-2.dll`, headers, and runtime DLLs is available on the [GitHub Releases](https://github.com/Vincenzo1968/vlcRegexLibrary/releases/latest) page.
+
 ## Building and Installing
 
 Make sure you have `gcc`, `make`, `autoconf`, `automake`, `libtool`, `flex`, and `bison` installed.
