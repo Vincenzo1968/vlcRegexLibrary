@@ -4,7 +4,7 @@ Release:        1%{?dist}
 Summary:        Fast UTF-8 regular expression engine with bytecode VM and x86_64 JIT
 
 License:        GPL-3.0-or-later
-URL:            https://github.com
+URL:            https://github.comVincenzo1968/vlcRegexLibrary
 Source0:        %{url}/archive/refs/tags/v%{version}/vlcRegexLibrary-%{version}.tar.gz
 
 BuildRequires:  autoconf
