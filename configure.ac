@@ -1,6 +1,6 @@
 #                                               -*- Autoconf -*-
 AC_PREREQ([2.69])
-AC_INIT([vlcRegexLibrary], [1.0.1], [vincenzolocicero68@gmail.com])
+AC_INIT([vlcRegexLibrary], [1.0.2], [vincenzolocicero68@gmail.com])
 
 m4_define([vlcregex_ver_major], [m4_bpatsubst(AC_PACKAGE_VERSION, [^\([0-9]+\)\..*], [\1])])
 m4_define([vlcregex_ver_minor], [m4_bpatsubst(AC_PACKAGE_VERSION, [^[0-9]+\.\([0-9]+\)\..*], [\1])])
