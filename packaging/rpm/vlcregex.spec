@@ -1,5 +1,5 @@
 Name:           vlcregex
-Version:        1.0.2
+Version:        1.0.3
 Release:        1%{?dist}
 Summary:        Fast UTF-8 regular expression engine with bytecode VM and x86_64 JIT
 
@@ -70,6 +70,9 @@ find %{buildroot} -name "*.la" -delete
 %{_libdir}/pkgconfig/vlcregex.pc
 
 %changelog
+* Thu Dec 10 2026 Vincenzo Lo Cicero <vincenzolocicero68@gmail.com> - 1.0.3-1
+- Make installed vlcregex.h completely self-contained
+
 * Thu Dec 10 2026 Vincenzo Lo Cicero <vincenzolocicero68@gmail.com> - 1.0.2-1
 - Format C/H source files to Allman style with tabs
 

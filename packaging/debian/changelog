@@ -1,3 +1,9 @@
+vlcregex (1.0.3-1) unstable; urgency=medium
+
+  * Make installed vlcregex.h completely self-contained.
+
+ -- Vincenzo Lo Cicero <vincenzolocicero68@gmail.com>  Thu, 10 Dec 2026 19:45:00 +0100
+
 vlcregex (1.0.2-1) unstable; urgency=medium
 
   * Format C/H source files to Allman style with tabs.
