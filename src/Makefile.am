@@ -3,8 +3,8 @@ AM_YACC = bison
 AM_YFLAGS = -vd -o parser.c
 AM_LFLAGS = -f -L -Ca
 
-lib_LTLIBRARIES = libvlcregex.la
-libvlcregex_la_SOURCES = \
+noinst_LTLIBRARIES = libvlcregex_core.la
+libvlcregex_core_la_SOURCES = \
 	arena.c arena.h \
 	fwdrefs.c fwdrefs.h \
 	symtab.c symtab.h \
@@ -16,16 +16,13 @@ libvlcregex_la_SOURCES = \
 	vlc_regex_vm.c vlc_regex_vm.h \
 	vlc_regex_jit.c vlc_regex_jit.h
 
-libvlcregex_la_LDFLAGS = -version-info 2:0:0 -no-undefined
+lib_LTLIBRARIES = libvlcregex.la
+libvlcregex_la_SOURCES =
+libvlcregex_la_LIBADD = libvlcregex_core.la
+libvlcregex_la_LDFLAGS = -version-info 2:0:0 -no-undefined -export-symbols-regex '^vlcregex_'
 
 vlcregex_includedir = $(includedir)/vlcregex
-vlcregex_include_HEADERS = \
-	vlcregex.h \
-	vlc_regex_jit.h \
-	vlc_regex_parser.h \
-	vlc_regex_compile.h \
-	vlc_regex_vm.h \
-	ast.h unicode_tables.h fwdrefs.h symtab.h arena.h
+vlcregex_include_HEADERS = vlcregex.h
 
 BUILT_SOURCES = parser.c parser.h lexer.c lexer.h
 CLEANFILES = parser.c parser.h parser.output lexer.c lexer.h

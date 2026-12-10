@@ -14,7 +14,7 @@ test_libvlcregex_LDADD    = $(top_builddir)/src/libvlcregex.la
 # --- test_diff_pcre2 ---
 test_diff_pcre2_SOURCES  = test_diff_pcre2.c
 test_diff_pcre2_CPPFLAGS = $(AM_CPPFLAGS) $(PCRE2_CFLAGS)
-test_diff_pcre2_LDADD    = $(top_builddir)/src/libvlcregex.la $(PCRE2_LIBS)
+test_diff_pcre2_LDADD    = $(top_builddir)/src/libvlcregex_core.la $(PCRE2_LIBS)
 
 check-valgrind: $(check_PROGRAMS)
 	@for t in $(check_PROGRAMS); do \

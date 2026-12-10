@@ -6,7 +6,7 @@ AM_LFLAGS = -f -L -Ca
 
 bin_PROGRAMS = ittore
 ittore_SOURCES = ast.c ast.h parser.y lexer.l main.c
-ittore_LDADD = $(top_builddir)/src/libvlcregex.la
+ittore_LDADD = $(top_builddir)/src/libvlcregex_core.la
 
 BUILT_SOURCES = parser.c parser.h lexer.c lexer.h
 CLEANFILES = parser.c parser.h parser.output lexer.c lexer.h

@@ -4,7 +4,7 @@ AM_CPPFLAGS = -I$(top_builddir)/include
 
 bin_PROGRAMS = retoit
 retoit_SOURCES = retoit.c
-retoit_LDADD = $(top_builddir)/src/libvlcregex.la
+retoit_LDADD = $(top_builddir)/src/libvlcregex_core.la
 
 noinst_PROGRAMS = bench_vlcregex
 bench_vlcregex_SOURCES = bench_vlcregex.c
