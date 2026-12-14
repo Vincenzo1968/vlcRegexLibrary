@@ -1,10 +1,10 @@
 Name:           vlcregex
-Version:        1.0.3
+Version:        1.0.4
 Release:        1%{?dist}
 Summary:        Fast UTF-8 regular expression engine with bytecode VM and x86_64 JIT
 
 License:        GPL-3.0-or-later
-URL:            https://github.comVincenzo1968/vlcRegexLibrary
+URL:            https://github.com
 Source0:        %{url}/archive/refs/tags/v%{version}/vlcRegexLibrary-%{version}.tar.gz
 
 BuildRequires:  autoconf
@@ -53,6 +53,7 @@ autoreconf -fi
 %install
 %make_install
 find %{buildroot} -name "*.la" -delete
+rm -f %{buildroot}%{_bindir}/bench_jit %{buildroot}%{_bindir}/bench_8mb
 
 %files
 %license LICENSE
@@ -70,6 +71,10 @@ find %{buildroot} -name "*.la" -delete
 %{_libdir}/pkgconfig/vlcregex.pc
 
 %changelog
+* Mon Dec 14 2026 Vincenzo Lo Cicero <vincenzolocicero68@gmail.com> - 1.0.4-1
+- Optimize case-insensitive literals and fixed-offset ASCII patterns with SSE2
+- Integrate benchmark tools into Autotools build
+
 * Thu Dec 10 2026 Vincenzo Lo Cicero <vincenzolocicero68@gmail.com> - 1.0.3-1
 - Make installed vlcregex.h completely self-contained
 
