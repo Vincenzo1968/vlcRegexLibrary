@@ -1275,7 +1275,7 @@ static const uint8_t *find_next_candidate(const vlc_bytecode_prog_t *prog,
 		__m128i v1_tgt = _mm_set1_epi8((char)l1);
 		__m128i v0_msk = _mm_set1_epi8(first_is_letter ? 0x20 : 0x00);
 		__m128i v1_msk = _mm_set1_epi8(last_is_letter ? 0x20 : 0x00);
-		while (pos + 16 <= limit + 1)
+		while (pos + plen + 15 <= subject_len)
 		{
 			__m128i b0 = _mm_loadu_si128((const __m128i *)(subject + pos));
 			__m128i b1 = _mm_loadu_si128((const __m128i *)(subject + pos + plen - 1));
@@ -1400,7 +1400,7 @@ static int vlc_vm_exec_internal(const vlc_bytecode_prog_t *prog,
 	}
 
 	// Direct fast-path for fixed-offset linear ASCII patterns (es. \d{4}-\d{2}-\d{2})
-	if (exec_flags == 0 && prog->has_fixed_off && prog->capture_count == 0 && !prog->has_ci && prog->code_len <= 16)
+	if (exec_flags == 0 && prog->has_fixed_off && !prog->has_kappa && prog->capture_count == 0 && !prog->has_ci && prog->code_len <= 16)
 	{
 		const uint8_t *tabs[32];
 		uint8_t lits[32];
