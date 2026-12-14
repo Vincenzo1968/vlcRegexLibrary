@@ -1,4 +1,5 @@
 libvlcregex.so.2 libvlcregex2 #MINVER#
+* Build-Depends-Package: libvlcregex-dev
  vlcregex_ast_free@Base 1.0.1
  vlcregex_capture_count@Base 1.0.1
  vlcregex_compile@Base 1.0.1
