@@ -1260,13 +1260,48 @@ static const uint8_t *find_next_candidate(const vlc_bytecode_prog_t *prog,
 	const bool first_is_letter = ((first | 0x20u) >= 'a' && (first | 0x20u) <= 'z');
 	size_t pos = start_pos;
 
-	while (pos < subject_len)
+	if (plen > subject_len || pos > subject_len - plen)
+		return subject + subject_len;
+	size_t limit = subject_len - plen;
+
+#if defined(__SSE2__)
+	if (plen >= 2 && ci)
+	{
+		uint8_t last = prog->literal_prefix[plen - 1];
+		uint8_t l0 = first_is_letter ? (uint8_t)(first | 0x20u) : first;
+		bool last_is_letter = ((last | 0x20u) >= 'a' && (last | 0x20u) <= 'z');
+		uint8_t l1 = last_is_letter ? (uint8_t)(last | 0x20u) : last;
+		__m128i v0_tgt = _mm_set1_epi8((char)l0);
+		__m128i v1_tgt = _mm_set1_epi8((char)l1);
+		__m128i v0_msk = _mm_set1_epi8(first_is_letter ? 0x20 : 0x00);
+		__m128i v1_msk = _mm_set1_epi8(last_is_letter ? 0x20 : 0x00);
+		while (pos + 16 <= limit + 1)
+		{
+			__m128i b0 = _mm_loadu_si128((const __m128i *)(subject + pos));
+			__m128i b1 = _mm_loadu_si128((const __m128i *)(subject + pos + plen - 1));
+			__m128i eq0 = _mm_cmpeq_epi8(_mm_or_si128(b0, v0_msk), v0_tgt);
+			__m128i eq1 = _mm_cmpeq_epi8(_mm_or_si128(b1, v1_msk), v1_tgt);
+			uint32_t m = (uint32_t)_mm_movemask_epi8(_mm_and_si128(eq0, eq1));
+			while (m)
+			{
+				unsigned bit = (unsigned)__builtin_ctz(m);
+				size_t cand = pos + bit;
+				if (cand <= limit && ci_prefix_eq(subject + cand, prog->literal_prefix, plen))
+					return subject + cand;
+				m &= m - 1u;
+			}
+			pos += 16;
+		}
+	}
+#endif
+
+	while (pos <= limit)
 	{
 		const uint8_t *hit;
 		if (ci && first_is_letter)
-			hit = ci_memchr_letter(subject + pos, subject_len - pos, first);
+			hit = ci_memchr_letter(subject + pos, limit - pos + 1, first);
 		else
-			hit = memchr(subject + pos, (int)first, subject_len - pos);
+			hit = memchr(subject + pos, (int)first, limit - pos + 1);
 		if (!hit)
 		{
 			return subject + subject_len;
@@ -1276,9 +1311,8 @@ static const uint8_t *find_next_candidate(const vlc_bytecode_prog_t *prog,
 		{
 			return hit;
 		}
-		if (idx + plen <= subject_len &&
-			(ci ? ci_prefix_eq(hit, prog->literal_prefix, plen)
-				: memcmp(hit, prog->literal_prefix, plen) == 0))
+		if (ci ? ci_prefix_eq(hit, prog->literal_prefix, plen)
+			   : memcmp(hit, prog->literal_prefix, plen) == 0)
 		{
 			return hit;
 		}
@@ -1336,7 +1370,7 @@ static int vlc_vm_exec_internal(const vlc_bytecode_prog_t *prog,
 		return VLC_MATCH_ERROR;
 	}
 
-	if (prog->has_required_char)
+	if (prog->has_required_char && (!prog->jit || exec_flags != 0))
 	{
 		if (start_offset >= subject_len || memchr(subject + start_offset, (int)prog->required_char, subject_len - start_offset) == NULL)
 			return VLC_MATCH_NOMATCH;
@@ -1363,6 +1397,136 @@ static int vlc_vm_exec_internal(const vlc_bytecode_prog_t *prog,
 		for (size_t k = 2; k < ovector_size; k++)
 			ovector[k] = (size_t)-1;
 		return VLC_MATCH_OK;
+	}
+
+	// Direct fast-path for fixed-offset linear ASCII patterns (es. \d{4}-\d{2}-\d{2})
+	if (exec_flags == 0 && prog->has_fixed_off && prog->capture_count == 0 && !prog->has_ci && prog->code_len <= 16)
+	{
+		const uint8_t *tabs[32];
+		uint8_t lits[32];
+		size_t seq_len = 0;
+		bool ok_seq = true, has_m = false;
+		for (size_t i = 1; i < prog->code_len && ok_seq; i++)
+		{
+			const vlc_insn_t *in = &prog->code[i];
+			if (in->op == VLC_OP_SAVE || in->op == VLC_OP_NOP)
+				continue;
+			if (in->op == VLC_OP_MATCH)
+			{
+				has_m = true;
+				break;
+			}
+			if (in->op == VLC_OP_CHAR && !(in->flags & 1) && seq_len < 32)
+			{
+				tabs[seq_len] = NULL;
+				lits[seq_len] = in->ch;
+				seq_len++;
+				continue;
+			}
+			if (in->op == VLC_OP_CLASS && !(in->flags & 1) && in->class_id < prog->classes_len && seq_len < 32)
+			{
+				const vlc_char_class_t *cc = &prog->classes[in->class_id];
+				if (!cc->negated && cc->nranges == 0 && cc->nuprops == 0)
+				{
+					tabs[seq_len] = cc->tab;
+					lits[seq_len] = 0;
+					seq_len++;
+					continue;
+				}
+			}
+			if (in->op == VLC_OP_CLASS_REPEAT && !(in->flags & 1) && in->class_id < prog->classes_len)
+			{
+				const vlc_char_class_t *cc = &prog->classes[in->class_id];
+				uint32_t lo = in->slot >> 16, hi = in->slot & 0xFFFFu;
+				if (lo == hi && seq_len + lo <= 32 && !cc->negated && cc->nranges == 0 && cc->nuprops == 0)
+				{
+					for (uint32_t k = 0; k < lo; k++)
+					{
+						tabs[seq_len] = cc->tab;
+						lits[seq_len] = 0;
+						seq_len++;
+					}
+					continue;
+				}
+			}
+			ok_seq = false;
+		}
+		if (ok_seq && has_m && seq_len > 0)
+		{
+			size_t foff = prog->fixed_off_pos;
+			if (start_offset + seq_len > subject_len)
+				return VLC_MATCH_NOMATCH;
+			size_t scan = start_offset + foff;
+			size_t max_scan = subject_len - (seq_len - foff);
+			uint8_t fch = prog->fixed_off_char;
+#if defined(__SSE2__)
+			__m128i vfch = _mm_set1_epi8((char)fch);
+			while (scan + 16 <= max_scan + 1)
+			{
+				__m128i v = _mm_loadu_si128((const __m128i *)(subject + scan));
+				uint32_t m = (uint32_t)_mm_movemask_epi8(_mm_cmpeq_epi8(v, vfch));
+				while (m)
+				{
+					size_t hpos = scan + (unsigned)__builtin_ctz(m);
+					if (hpos <= max_scan)
+					{
+						size_t cand = hpos - foff;
+						const uint8_t *p = subject + cand;
+						bool matched = true;
+						for (size_t k = 0; k < seq_len; k++)
+						{
+							if (tabs[k] ? (tabs[k][p[k]] != 1) : (p[k] != lits[k]))
+							{
+								matched = false;
+								break;
+							}
+						}
+						if (matched)
+						{
+							if (ovector_size > 0)
+								ovector[0] = cand;
+							if (ovector_size > 1)
+								ovector[1] = cand + seq_len;
+							for (size_t k = 2; k < ovector_size; k++)
+								ovector[k] = (size_t)-1;
+							return VLC_MATCH_OK;
+						}
+					}
+					m &= m - 1u;
+				}
+				scan += 16;
+			}
+#endif
+			while (scan <= max_scan)
+			{
+				const uint8_t *hit = memchr(subject + scan, (int)fch, max_scan - scan + 1);
+				if (!hit)
+					return VLC_MATCH_NOMATCH;
+				size_t cand = (size_t)(hit - subject) - foff;
+				const uint8_t *p = subject + cand;
+				bool matched = true;
+				for (size_t k = 0; k < seq_len; k++)
+				{
+					if (tabs[k] ? (tabs[k][p[k]] != 1) : (p[k] != lits[k]))
+					{
+						matched = false;
+						break;
+					}
+				}
+				if (matched)
+				{
+					if (ovector_size > 0)
+						ovector[0] = cand;
+					if (ovector_size > 1)
+						ovector[1] = cand + seq_len;
+					for (size_t k = 2; k < ovector_size; k++)
+						ovector[k] = (size_t)-1;
+					return VLC_MATCH_OK;
+				}
+				scan = (size_t)(hit - subject) + 1;
+			}
+			return VLC_MATCH_NOMATCH;
+		}
 	}
 
 	// Direct fast-path for repeated single-atom patterns:
