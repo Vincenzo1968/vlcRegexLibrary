@@ -65,3 +65,6 @@ examples/ittore/ittore
 /include
 /vlcregex.pc
 src/vlcregex.h
+*.bak
+*.tar.gz
+test_8mb.txt

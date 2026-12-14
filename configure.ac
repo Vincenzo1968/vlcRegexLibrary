@@ -40,7 +40,7 @@ AC_TYPE_SIZE_T
 AC_FUNC_MALLOC
 AC_FUNC_REALLOC
 
-AC_CONFIG_FILES([Makefile vlcregex.pc src/Makefile src/vlcregex.h examples/Makefile examples/ittore/Makefile tests/Makefile])
+AC_CONFIG_FILES([Makefile vlcregex.pc src/Makefile src/vlcregex.h examples/Makefile examples/ittore/Makefile tests/Makefile test_script/Makefile])
 AC_CONFIG_COMMANDS([vlcregex-include], [
     mkdir -p include/vlcregex
     for h in "$ac_abs_top_srcdir"/src/*.h; do

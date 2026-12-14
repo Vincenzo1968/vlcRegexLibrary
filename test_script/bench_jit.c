@@ -15,7 +15,9 @@ static double now_ms(void)
 
 int main(void)
 {
-	FILE *f = fopen("test_script/test_8mb.txt", "rb");
+	FILE *f = fopen("test_8mb.txt", "rb");
+	if (!f)
+		f = fopen("test_script/test_8mb.txt", "rb");
 	if (!f)
 	{
 		perror("test_8mb.txt (esegui prima make_test_txt.py)");

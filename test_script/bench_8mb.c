@@ -23,7 +23,9 @@ static int count_cb(const size_t *ov, size_t ovs, void *ud)
 
 int main(void)
 {
-	FILE *f = fopen("test_script/test_8mb.txt", "rb");
+	FILE *f = fopen("test_8mb.txt", "rb");
+	if (!f)
+		f = fopen("test_script/test_8mb.txt", "rb");
 	if (!f)
 	{
 		perror("test_8mb.txt");
