@@ -1,4 +1,11 @@
-New in regexptrans-1.0
-------------------
-* First release!
+New in vlcRegexLibrary 1.0.4 (2026-12-14)
+----------------------------------------
+* Dual-byte SSE2 filter for case-insensitive literal searches.
+* SSE2 fast-path for fixed-offset linear ASCII patterns.
+* Optional --enable-benchmarks configure flag for benchmark binaries.
 
+New in vlcRegexLibrary 1.0.3 (2026-12-10)
+----------------------------------------
+* Self-contained public header <vlcregex/vlcregex.h>.
+* Full PCRE2-compatible AST parser, bytecode VM, and x86_64 JIT compiler.
+* Command-line tools retoit and ittore with manpages.

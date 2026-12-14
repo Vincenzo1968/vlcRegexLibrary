@@ -53,7 +53,6 @@ autoreconf -fi
 %install
 %make_install
 find %{buildroot} -name "*.la" -delete
-rm -f %{buildroot}%{_bindir}/bench_jit %{buildroot}%{_bindir}/bench_8mb
 
 %files
 %license LICENSE

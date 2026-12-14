@@ -40,6 +40,12 @@ AC_TYPE_SIZE_T
 AC_FUNC_MALLOC
 AC_FUNC_REALLOC
 
+AC_ARG_ENABLE([benchmarks],
+  [AS_HELP_STRING([--enable-benchmarks], [build and install benchmark binaries (default=no)])],
+  [enable_benchmarks=$enableval],
+  [enable_benchmarks=no])
+AM_CONDITIONAL([ENABLE_BENCHMARKS], [test "x$enable_benchmarks" = "xyes"])
+
 AC_CONFIG_FILES([Makefile vlcregex.pc src/Makefile src/vlcregex.h examples/Makefile examples/ittore/Makefile tests/Makefile test_script/Makefile])
 AC_CONFIG_COMMANDS([vlcregex-include], [
     mkdir -p include/vlcregex

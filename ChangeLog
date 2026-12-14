@@ -1,4 +1,17 @@
 =============================================================================
+vlcRegexLibrary Change Log
+=============================================================================
+
+*** Version 1.0.4 (2026-12-14):
+  - Optimize case-insensitive literals and fixed-offset ASCII patterns with SSE2.
+  - Add --enable-benchmarks option in Autotools build.
+  - Update Debian and RPM packaging metadata.
+
+*** Version 1.0.3 (2026-12-10):
+  - Make installed vlcregex.h self-contained.
+  - Add x86_64 JIT compiler, Unicode properties, and differential tests against PCRE2.
+
+=============================================================================
 regexptrans Change Log
 =============================================================================
 

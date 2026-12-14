@@ -8,8 +8,8 @@ Build-Depends:
  flex,
  libpcre2-dev,
  pkgconf,
-Standards-Version: 4.6.2
-Homepage: https://github.comVincenzo1968/vlcRegexLibrary
+Standards-Version: 4.7.0
+Homepage: https://github.com/Vincenzo1968/vlcRegexLibrary
 Rules-Requires-Root: no
 
 Package: libvlcregex2

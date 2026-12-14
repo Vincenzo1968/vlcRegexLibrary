@@ -1,7 +1,11 @@
 AM_CFLAGS = -Wall -Wextra -pedantic $(PCRE2_CFLAGS)
 AM_CPPFLAGS = -I$(top_builddir)/include
 
+if ENABLE_BENCHMARKS
 bin_PROGRAMS = bench_jit bench_8mb
+else
+noinst_PROGRAMS = bench_jit bench_8mb
+endif
 
 bench_jit_SOURCES = bench_jit.c
 bench_jit_LDADD = $(top_builddir)/src/libvlcregex.la $(PCRE2_LIBS)

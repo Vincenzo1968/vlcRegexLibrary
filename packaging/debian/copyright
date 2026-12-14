@@ -1,7 +1,7 @@
-Format: https://debian.org
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: vlcregex
 Upstream-Contact: Vincenzo Lo Cicero <vincenzolocicero68@gmail.com>
-Source: https://github.comVincenzo1968/vlcRegexLibrary
+Source: https://github.com/Vincenzo1968/vlcRegexLibrary
 
 Files: *
 Copyright: 2013-2026 Vincenzo Lo Cicero <vincenzolocicero68@gmail.com>
