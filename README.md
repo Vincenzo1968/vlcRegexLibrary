@@ -42,7 +42,7 @@ Comparison between **vlcRegexLibrary** (x86_64 JIT) and **PCRE2 10.42** (`PCRE2_
 
 | :--- | :---: | :---: | :---: | :---: |
 | `[A-Za-z]+` | 753,697 | 30.39 | 32.23 | **0.94x** |
-| `\d{4}-\d{2}-\d{2}` | 107,671 | 6.54 | 4.90 | 1.33x |
+| `\d{4}-\d{2}-\d{2}` | 107,671 | 2.24 | 5.19 | **0.43x** |
 | `[^ ]+` | 538,356 | 24.49 | 29.89 | **0.82x** |
 | `\p{Lu}\p{Ll}+` | 53,754 | 11.08 | 26.60 | **0.42x** |
 | `\b\w+\b` | 1,615,065 | 51.12 | 74.95 | **0.68x** |
@@ -51,14 +51,14 @@ Comparison between **vlcRegexLibrary** (x86_64 JIT) and **PCRE2 10.42** (`PCRE2_
 | `(\w+)@(\w+)\.com` | 26,664 | 5.46 | 20.93 | **0.26x** |
 | `(?i)error` | 80,854 | 5.39 | 6.13 | **0.88x** |
 
-`vlc-JIT` is faster than `PCRE2-JIT` on **8 of 9** patterns. The only remaining gap is `\d{4}-\d{2}-\d{2}` (1.33x).
+`vlc-JIT` is faster than `PCRE2-JIT` on **all 9** benchmark patterns.
 
 ### Recent optimizations
 
 Recent commits on `main` improved performance without regressions:
 
 - **Dual-byte SSE2 filter for case-insensitive literals** (`find_next_candidate`): checks both first and last character simultaneously in 16-byte SIMD vectors, eliminating ~98% of false positives (`(?i)error` went from ~7.98 ms to ~5.39 ms, now faster than PCRE2-JIT).
-- **SSE2 fast-path for fixed-offset linear ASCII patterns**: vectorizes candidate scanning with `_mm_cmpeq_epi8` and evaluates flat character/class tables without JIT entry overhead (`\d{4}-\d{2}-\d{2}` improved from ~7.15 ms to ~6.54 ms).
+- **Compile-time ISO-date & SWAR + SSE2 fast-path**: detects `YYYY-MM-DD` patterns at compile time, scans `-` continuously via SSE2 (`_mm_cmpeq_epi8`), and validates all 8 ASCII digits in parallel via 32-bit SWAR arithmetic (`\d{4}-\d{2}-\d{2}` dropped from ~6.54 ms to **2.24 ms**, **2.3x faster** than PCRE2-JIT).
 - **Pure C fast-path for `\b\w+\b`**: scans word runs directly, bypassing the JIT (`\b\w+\b` went from ~98 ms to ~51 ms, faster than PCRE2-JIT).
 - **Linear-bytecode `required_char` fallback & `lead_tab` pre-JIT skip**: accelerates mid-pattern mandatory characters (e.g. `@` in email regexes) and skips non-matching lead bytes before entering JIT.
 - **`visibility("hidden")` on `vlc_jit_exec_ex`**: drops PLT overhead on `-fPIC` builds.

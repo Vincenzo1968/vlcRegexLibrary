@@ -2,6 +2,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include "vlcregex.h"
+#if defined(__SSE2__)
+#include <emmintrin.h>
+#endif
 #if defined(VLC_JIT_SUPPORTED)
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
@@ -578,6 +581,52 @@ static size_t lead_back_scan(const uint8_t *subject, size_t pos, size_t from, co
 	return back;
 }
 
+static inline int vlc_ctz32(uint32_t v)
+{
+#if defined(__GNUC__)
+	return __builtin_ctz(v);
+#else
+	int i = 0;
+	while (((v >> i) & 1u) == 0u)
+		i++;
+	return i;
+#endif
+}
+
+// Detects whether the ASCII member set of a class table is a union of at
+// most two contiguous ranges (e.g. letters, digits, hex digits). Returns
+// the number of ranges (0 = not eligible) and fills lo[]/hi[] with the
+// inclusive bounds. Any UTF-8 involvement (tab[b] == 2) disables the path.
+static int jit_class_ascii_ranges(const uint8_t *tab, uint8_t *lo, uint8_t *hi)
+{
+	for (int cb = 0; cb < 256; cb++)
+	{
+		if (tab[cb] == 2)
+			return 0;
+		if (tab[cb] == 1 && cb >= 128)
+			return 0;
+	}
+	int nr = 0;
+	int cb = 0;
+	while (cb < 128)
+	{
+		while (cb < 128 && tab[cb] != 1)
+			cb++;
+		if (cb >= 128)
+			break;
+		int start = cb;
+		while (cb + 1 < 128 && tab[cb + 1] == 1)
+			cb++;
+		if (nr == 2)
+			return 0;
+		lo[nr] = (uint8_t)start;
+		hi[nr] = (uint8_t)cb;
+		nr++;
+		cb++;
+	}
+	return nr;
+}
+
 vlc_jit_prog_t *vlc_jit_compile(const vlc_bytecode_prog_t *prog)
 {
 	if (!jit_supported(prog))
@@ -890,7 +939,103 @@ vlc_jit_prog_t *vlc_jit_compile(const vlc_bytecode_prog_t *prog)
 		patch_rel8(&b, j_nosk, b.len);
 	}
 	size_t j_eos_sm = 0, j_hit_sm = 0;
-	if (jp->use_bm)
+	if (prog->has_fixed_off)
+	{
+		// Fast SSE2 + scalar scan for fixed_off_char at [rbx + fixed_off_pos] inside JIT
+		uint8_t foff = prog->fixed_off_pos;
+		uint8_t fch = prog->fixed_off_char;
+#if defined(__SSE2__)
+		uint32_t rep = (uint32_t)fch * 0x01010101u;
+		emit_b(&b, 0xB8);
+		emit_u32(&b, rep);
+		emit_b(&b, 0x66);
+		emit_b(&b, 0x0F);
+		emit_b(&b, 0x6E);
+		emit_b(&b, 0xC0); // movd xmm0, eax
+		emit_b(&b, 0x66);
+		emit_b(&b, 0x0F);
+		emit_b(&b, 0x70);
+		emit_b(&b, 0xC0);
+		emit_b(&b, 0x00); // pshufd xmm0, xmm0, 0
+		size_t sse_lp = b.len;
+		emit_b(&b, 0x48);
+		emit_b(&b, 0x8D);
+		emit_b(&b, 0x43);
+		emit_b(&b, (uint8_t)(foff + 16u)); // lea rax, [rbx + foff + 16]
+		emit_b(&b, 0x4C);
+		emit_b(&b, 0x39);
+		emit_b(&b, 0xE8); // cmp rax, r13
+		emit_b(&b, 0x0F);
+		emit_b(&b, 0x87);
+		size_t j_to_sc = b.len;
+		emit_u32(&b, 0); // ja scalar_lp
+		emit_b(&b, 0xF3);
+		emit_b(&b, 0x41);
+		emit_b(&b, 0x0F);
+		emit_b(&b, 0x6F);
+		emit_b(&b, 0x4C);
+		emit_b(&b, 0x1C);
+		emit_b(&b, foff); // movdqu xmm1, [r12 + rbx + foff]
+		emit_b(&b, 0x66);
+		emit_b(&b, 0x0F);
+		emit_b(&b, 0x74);
+		emit_b(&b, 0xC8); // pcmpeqb xmm1, xmm0
+		emit_b(&b, 0x66);
+		emit_b(&b, 0x0F);
+		emit_b(&b, 0xD7);
+		emit_b(&b, 0xC1); // pmovmskb eax, xmm1
+		emit_b(&b, 0x85);
+		emit_b(&b, 0xC0); // test eax, eax
+		emit_b(&b, 0x75);
+		size_t j_sse_hit = b.len;
+		emit_b(&b, 0); // jnz sse_hit
+		emit_b(&b, 0x48);
+		emit_b(&b, 0x83);
+		emit_b(&b, 0xC3);
+		emit_b(&b, 0x10); // add rbx, 16
+		emit_b(&b, 0xE9);
+		emit_u32(&b, (uint32_t)((int32_t)sse_lp - (int32_t)(b.len + 4))); // jmp sse_lp
+		patch_rel8(&b, j_sse_hit, b.len);
+		emit_b(&b, 0x0F);
+		emit_b(&b, 0xBC);
+		emit_b(&b, 0xC0); // bsf eax, eax
+		emit_b(&b, 0x48);
+		emit_b(&b, 0x01);
+		emit_b(&b, 0xC3); // add rbx, rax
+		emit_b(&b, 0xE9);
+		j_hit_sm = b.len;
+		emit_u32(&b, 0); // jmp hit_sm
+		patch_rel32(&b, j_to_sc, b.len);
+#endif
+		size_t lp = b.len;
+		emit_b(&b, 0x48);
+		emit_b(&b, 0x8D);
+		emit_b(&b, 0x43);
+		emit_b(&b, foff); // lea rax, [rbx + foff]
+		emit_b(&b, 0x4C);
+		emit_b(&b, 0x39);
+		emit_b(&b, 0xE8); // cmp rax, r13
+		emit_b(&b, 0x0F);
+		emit_b(&b, 0x83);
+		j_eos_sm = b.len;
+		emit_u32(&b, 0); // jae ret_nm
+		emit_b(&b, 0x41);
+		emit_b(&b, 0x80);
+		emit_b(&b, 0x3C);
+		emit_b(&b, 0x04);
+		emit_b(&b, fch); // cmp byte [r12 + rax], fch
+		emit_b(&b, 0x0F);
+		emit_b(&b, 0x84);
+		size_t j_sc_hit = b.len;
+		emit_u32(&b, 0); // je hit_sm
+		emit_b(&b, 0x48);
+		emit_b(&b, 0xFF);
+		emit_b(&b, 0xC3); // inc rbx
+		emit_b(&b, 0xE9);
+		emit_u32(&b, (uint32_t)((int32_t)lp - (int32_t)(b.len + 4))); // jmp lp
+		patch_rel32(&b, j_sc_hit, b.len);
+	}
+	else if (jp->use_bm)
 	{
 		emit_b(&b, 0x48);
 		emit_b(&b, 0xB9);
@@ -2210,17 +2355,365 @@ vlc_jit_prog_t *vlc_jit_compile(const vlc_bytecode_prog_t *prog)
 						break;
 					}
 			}
+			// Range-run fast paths for pure-ASCII classes whose members form at
+			// most two contiguous ranges: an exact fixed-count loop for bounded
+			// repeats, an SSE2 scan for greedy runs. Generic loop stays as fallback.
+			bool fixed_cnt = false;
+			bool sse_run = false;
+			uint8_t rlo[2] = {0x80, 0x80};
+			uint8_t rhi[2] = {0x7F, 0x7F};
+			if (is_cls && tab)
+			{
+				uint8_t alo[2];
+				uint8_t ahi[2];
+				int nr = jit_class_ascii_ranges(tab, alo, ahi);
+				if (nr == 1)
+				{
+					// Empty second range: matches nothing, contributes nothing.
+					alo[1] = 0x80;
+					ahi[1] = 0x7F;
+				}
+				if (nr >= 1)
+				{
+					if (min_r == max_r && max_r >= 1 && max_r <= 8)
+						fixed_cnt = true;
+					else if (max_r == (size_t)-1 || max_r >= 8)
+						sse_run = true;
+					rlo[0] = alo[0];
+					rhi[0] = ahi[0];
+					rlo[1] = alo[1];
+					rhi[1] = ahi[1];
+				}
+			}
+			if (fixed_cnt)
+			{
+				// Exact repeat with min == max: bounds check once for all max_r bytes
+				emit_b(&b, 0x48);
+				emit_b(&b, 0x8D);
+				emit_b(&b, 0x43);
+				emit_b(&b, (uint8_t)max_r); // lea rax, [rbx + max_r]
+				emit_b(&b, 0x4C);
+				emit_b(&b, 0x39);
+				emit_b(&b, 0xE8); // cmp rax, r13
+				emit_b(&b, 0x0F);
+				emit_b(&b, 0x87);
+				fixups[nfix++] = (fixup_t){b.len, (size_t)-1};
+				emit_u32(&b, 0); // ja bt
+				size_t rem = max_r;
+				if (rlo[0] == '0' && rhi[0] == '9')
+				{
+					// SWAR 4-digit check: ((w - 0x30303030) | (0x39393939 - w)) & 0x80808080 == 0
+					while (rem >= 4)
+					{
+						emit_b(&b, 0x41);
+						emit_b(&b, 0x8B);
+						emit_b(&b, 0x04);
+						emit_b(&b, 0x1C); // mov eax, [r12+rbx]
+						emit_b(&b, 0x89);
+						emit_b(&b, 0xC1); // mov ecx, eax
+						emit_b(&b, 0x2D);
+						emit_u32(&b, 0x30303030u); // sub eax, 0x30303030
+						emit_b(&b, 0xBA);
+						emit_u32(&b, 0x39393939u); // mov edx, 0x39393939
+						emit_b(&b, 0x29);
+						emit_b(&b, 0xCA); // sub edx, ecx
+						emit_b(&b, 0x09);
+						emit_b(&b, 0xD0); // or eax, edx
+						emit_b(&b, 0xA9);
+						emit_u32(&b, 0x80808080u); // test eax, 0x80808080
+						emit_b(&b, 0x0F);
+						emit_b(&b, 0x85);
+						fixups[nfix++] = (fixup_t){b.len, (size_t)-1};
+						emit_u32(&b, 0); // jnz bt
+						emit_b(&b, 0x48);
+						emit_b(&b, 0x83);
+						emit_b(&b, 0xC3);
+						emit_b(&b, 0x04); // add rbx, 4
+						rem -= 4;
+					}
+					while (rem >= 2)
+					{
+						emit_b(&b, 0x41);
+						emit_b(&b, 0x0F);
+						emit_b(&b, 0xB7);
+						emit_b(&b, 0x04);
+						emit_b(&b, 0x1C); // movzx eax, word [r12+rbx]
+						emit_b(&b, 0x89);
+						emit_b(&b, 0xC1); // mov ecx, eax
+						emit_b(&b, 0x2D);
+						emit_u32(&b, 0x00003030u); // sub eax, 0x3030
+						emit_b(&b, 0xBA);
+						emit_u32(&b, 0x00003939u); // mov edx, 0x3939
+						emit_b(&b, 0x29);
+						emit_b(&b, 0xCA); // sub edx, ecx
+						emit_b(&b, 0x09);
+						emit_b(&b, 0xD0); // or eax, edx
+						emit_b(&b, 0xA9);
+						emit_u32(&b, 0x00008080u); // test eax, 0x8080
+						emit_b(&b, 0x0F);
+						emit_b(&b, 0x85);
+						fixups[nfix++] = (fixup_t){b.len, (size_t)-1};
+						emit_u32(&b, 0); // jnz bt
+						emit_b(&b, 0x48);
+						emit_b(&b, 0x83);
+						emit_b(&b, 0xC3);
+						emit_b(&b, 0x02); // add rbx, 2
+						rem -= 2;
+					}
+				}
+				uint8_t span = (uint8_t)(rhi[0] - rlo[0]);
+				for (size_t k = 0; k < rem; k++)
+				{
+					emit_b(&b, 0x41);
+					emit_b(&b, 0x0F);
+					emit_b(&b, 0xB6);
+					emit_b(&b, 0x04);
+					emit_b(&b, 0x1C); // movzx eax, byte [r12+rbx]
+					if (rlo[0] != 0)
+					{
+						emit_b(&b, 0x83);
+						emit_b(&b, 0xE8);
+						emit_b(&b, rlo[0]); // sub eax, lo
+					}
+					emit_b(&b, 0x3D);
+					emit_u32(&b, (uint32_t)span); // cmp eax, span
+					emit_b(&b, 0x0F);
+					emit_b(&b, 0x87);
+					fixups[nfix++] = (fixup_t){b.len, (size_t)-1};
+					emit_u32(&b, 0); // ja bt
+					emit_b(&b, 0x48);
+					emit_b(&b, 0xFF);
+					emit_b(&b, 0xC3); // inc rbx
+				}
+				break;
+			}
 			emit_b(&b, 0x48);
 			emit_b(&b, 0x89);
-			emit_b(&b, 0xDA); /* mov rdx, rbx (start_sp) */
+			emit_b(&b, 0xDA); // mov rdx, rbx (start_sp)
 			emit_b(&b, 0x31);
-			emit_b(&b, 0xC9); /* xor ecx, ecx (cnt = 0) */
+			emit_b(&b, 0xC9); // xor ecx, ecx (cnt = 0)
+			size_t j_sse_done = 0;
 			if (is_cls)
 			{
 				emit_b(&b, 0x48);
 				emit_b(&b, 0xBE);
-				emit_u64(&b, (uint64_t)(uintptr_t)tab);
-			} /* mov rsi, tab */
+				emit_u64(&b, (uint64_t)(uintptr_t)tab); // mov rsi, tab
+#if defined(__SSE2__)
+				if (sse_run)
+				{
+					// Inline scalar unroll (4 bytes) before SSE2 vector setup so short words exit fast
+					size_t j_sc_exit[4];
+					for (int u = 0; u < 4; u++)
+					{
+						emit_b(&b, 0x4C);
+						emit_b(&b, 0x39);
+						emit_b(&b, 0xEB); // cmp rbx, r13
+						emit_b(&b, 0x0F);
+						emit_b(&b, 0x83);
+						j_sc_exit[u] = b.len;
+						emit_u32(&b, 0); // jae loop_end
+						emit_b(&b, 0x41);
+						emit_b(&b, 0x0F);
+						emit_b(&b, 0xB6);
+						emit_b(&b, 0x04);
+						emit_b(&b, 0x1C); // movzx eax, [r12+rbx]
+						emit_b(&b, 0x80);
+						emit_b(&b, 0x3C);
+						emit_b(&b, 0x06);
+						emit_b(&b, 0x01); // cmp byte [rsi+rax], 1
+						emit_b(&b, 0x0F);
+						emit_b(&b, 0x85);
+						size_t j_sc_nom = b.len;
+						emit_u32(&b, 0); // jne loop_end
+						emit_b(&b, 0x48);
+						emit_b(&b, 0xFF);
+						emit_b(&b, 0xC3); // inc rbx
+						emit_b(&b, 0x48);
+						emit_b(&b, 0xFF);
+						emit_b(&b, 0xC1); // inc rcx
+						// Reuse j_sc_exit slot as second exit jump list by patching both at end
+						fixups[nfix++] = (fixup_t){j_sc_nom, (size_t)-4};
+					}
+					// Inline SSE2 16-byte scan for runs >= 4 bytes (no C function call)
+					// Signed bias 0x80 turns unsigned byte range [lo..hi] into signed [lo^0x80..hi^0x80]
+					uint8_t bias = 0x80u;
+					uint8_t l1_m1 = (uint8_t)((rlo[0] ^ bias) - 1u);
+					uint8_t h1_p1 = (uint8_t)((rhi[0] ^ bias) + 1u);
+					uint8_t l2_m1 = (uint8_t)((rlo[1] ^ bias) - 1u);
+					uint8_t h2_p1 = (uint8_t)((rhi[1] ^ bias) + 1u);
+					// Prepare xmm4 = 0x8080..., xmm0 = l1-1, xmm1 = h1+1, xmm2 = l2-1, xmm3 = h2+1
+					emit_b(&b, 0xB8);
+					emit_u32(&b, 0x80808080u);
+					emit_b(&b, 0x66);
+					emit_b(&b, 0x0F);
+					emit_b(&b, 0x6E);
+					emit_b(&b, 0xE0); // movd xmm4, eax
+					emit_b(&b, 0x66);
+					emit_b(&b, 0x0F);
+					emit_b(&b, 0x70);
+					emit_b(&b, 0xE4);
+					emit_b(&b, 0x00); // pshufd xmm4, xmm4, 0
+					uint8_t imm_vals[4] = {l1_m1, h1_p1, l2_m1, h2_p1};
+					for (int r = 0; r < 4; r++)
+					{
+						uint32_t rep = (uint32_t)imm_vals[r] * 0x01010101u;
+						emit_b(&b, 0xB8);
+						emit_u32(&b, rep);
+						emit_b(&b, 0x66);
+						emit_b(&b, 0x0F);
+						emit_b(&b, 0x6E);
+						emit_b(&b, (uint8_t)(0xC0 + r * 8)); // movd xmm{r}, eax
+						emit_b(&b, 0x66);
+						emit_b(&b, 0x0F);
+						emit_b(&b, 0x70);
+						emit_b(&b, (uint8_t)(0xC0 + r * 9));
+						emit_b(&b, 0x00); // pshufd xmm{r}, xmm{r}, 0
+					}
+					size_t sse_lp = b.len;
+					// Check if rbx + 16 <= r13 (and rcx + 16 <= max_r if bounded)
+					emit_b(&b, 0x48);
+					emit_b(&b, 0x8D);
+					emit_b(&b, 0x43);
+					emit_b(&b, 0x10); // lea rax, [rbx+16]
+					emit_b(&b, 0x4C);
+					emit_b(&b, 0x39);
+					emit_b(&b, 0xE8); // cmp rax, r13
+					emit_b(&b, 0x0F);
+					emit_b(&b, 0x87);
+					size_t j_sse_tail = b.len;
+					emit_u32(&b, 0); // ja scalar_tail
+					size_t j_sse_max = 0;
+					if (max_r != (size_t)-1)
+					{
+						emit_b(&b, 0x48);
+						emit_b(&b, 0x8D);
+						emit_b(&b, 0x41);
+						emit_b(&b, 0x10); // lea rax, [rcx+16]
+						emit_b(&b, 0x48);
+						emit_b(&b, 0x3D);
+						emit_u32(&b, (uint32_t)max_r); // cmp rax, max_r
+						emit_b(&b, 0x0F);
+						emit_b(&b, 0x87);
+						j_sse_max = b.len;
+						emit_u32(&b, 0); // ja scalar_tail
+					}
+					// movdqu xmm5, [r12+rbx]; pxor xmm5, xmm4
+					emit_b(&b, 0xF3);
+					emit_b(&b, 0x41);
+					emit_b(&b, 0x0F);
+					emit_b(&b, 0x6F);
+					emit_b(&b, 0x2C);
+					emit_b(&b, 0x1C); // movdqu xmm5, [r12+rbx]
+					emit_b(&b, 0x66);
+					emit_b(&b, 0x0F);
+					emit_b(&b, 0xEF);
+					emit_b(&b, 0xEC); // pxor xmm5, xmm4
+					// in_r1 = (xmm5 > l1-1) & (h1+1 > xmm5)
+					emit_b(&b, 0x66);
+					emit_b(&b, 0x0F);
+					emit_b(&b, 0x6F);
+					emit_b(&b, 0xF5); // movdqa xmm6, xmm5
+					emit_b(&b, 0x66);
+					emit_b(&b, 0x0F);
+					emit_b(&b, 0x64);
+					emit_b(&b, 0xF0); // pcmpgtb xmm6, xmm0
+					emit_b(&b, 0x66);
+					emit_b(&b, 0x0F);
+					emit_b(&b, 0x6F);
+					emit_b(&b, 0xF9); // movdqa xmm7, xmm1
+					emit_b(&b, 0x66);
+					emit_b(&b, 0x0F);
+					emit_b(&b, 0x64);
+					emit_b(&b, 0xFD); // pcmpgtb xmm7, xmm5
+					emit_b(&b, 0x66);
+					emit_b(&b, 0x0F);
+					emit_b(&b, 0xDB);
+					emit_b(&b, 0xF7); // pand xmm6, xmm7
+					if (rlo[1] <= rhi[1])
+					{
+						// in_r2 = (xmm5 > l2-1) & (h2+1 > xmm5); xmm6 |= in_r2
+						emit_b(&b, 0x66);
+						emit_b(&b, 0x0F);
+						emit_b(&b, 0x6F);
+						emit_b(&b, 0xFD); // movdqa xmm7, xmm5
+						emit_b(&b, 0x66);
+						emit_b(&b, 0x0F);
+						emit_b(&b, 0x64);
+						emit_b(&b, 0xFA); // pcmpgtb xmm7, xmm2
+						emit_b(&b, 0x66);
+						emit_b(&b, 0x0F);
+						emit_b(&b, 0xEB);
+						emit_b(&b, 0xF7); // por xmm6, xmm7 (wait: need pand with h2+1 > xmm5!)
+					}
+					// Fix: compute in_r2 properly in xmm5 & xmm7
+					if (rlo[1] <= rhi[1])
+					{
+						// Undo last por by recomputing cleanly: xmm7 = xmm3 > xmm5; xmm5 = xmm5 > xmm2; xmm5 &= xmm7; xmm6 |= xmm5
+						b.len -= 4;
+						emit_b(&b, 0x66);
+						emit_b(&b, 0x0F);
+						emit_b(&b, 0x6F);
+						emit_b(&b, 0xFB); // movdqa xmm7, xmm3
+						emit_b(&b, 0x66);
+						emit_b(&b, 0x0F);
+						emit_b(&b, 0x64);
+						emit_b(&b, 0xFD); // pcmpgtb xmm7, xmm5
+						emit_b(&b, 0x66);
+						emit_b(&b, 0x0F);
+						emit_b(&b, 0x64);
+						emit_b(&b, 0xEA); // pcmpgtb xmm5, xmm2
+						emit_b(&b, 0x66);
+						emit_b(&b, 0x0F);
+						emit_b(&b, 0xDB);
+						emit_b(&b, 0xEF); // pand xmm5, xmm7
+						emit_b(&b, 0x66);
+						emit_b(&b, 0x0F);
+						emit_b(&b, 0xEB);
+						emit_b(&b, 0xF5); // por xmm6, xmm5
+					}
+					emit_b(&b, 0x66);
+					emit_b(&b, 0x0F);
+					emit_b(&b, 0xD7);
+					emit_b(&b, 0xC6); // pmovmskb eax, xmm6
+					emit_b(&b, 0x3D);
+					emit_u32(&b, 0xFFFFu); // cmp eax, 0xFFFF
+					emit_b(&b, 0x75);
+					size_t j_sse_partial = b.len;
+					emit_b(&b, 0); // jne partial_hit
+					emit_b(&b, 0x48);
+					emit_b(&b, 0x83);
+					emit_b(&b, 0xC3);
+					emit_b(&b, 0x10); // add rbx, 16
+					emit_b(&b, 0x48);
+					emit_b(&b, 0x83);
+					emit_b(&b, 0xC1);
+					emit_b(&b, 0x10); // add rcx, 16
+					emit_b(&b, 0xE9);
+					emit_u32(&b, (uint32_t)((int32_t)sse_lp - (int32_t)(b.len + 4))); // jmp sse_lp
+					patch_rel8(&b, j_sse_partial, b.len);
+					// eax has 1-bits for valid bytes; invert low 16 bits and bsf to get run length
+					emit_b(&b, 0xF7);
+					emit_b(&b, 0xD0); // not eax
+					emit_b(&b, 0x0F);
+					emit_b(&b, 0xBC);
+					emit_b(&b, 0xC0); // bsf eax, eax
+					emit_b(&b, 0x48);
+					emit_b(&b, 0x01);
+					emit_b(&b, 0xC3); // add rbx, rax
+					emit_b(&b, 0x48);
+					emit_b(&b, 0x01);
+					emit_b(&b, 0xC1); // add rcx, rax
+					emit_b(&b, 0xE9);
+					j_sse_done = b.len;
+					emit_u32(&b, 0); // jmp loop_end
+					patch_rel32(&b, j_sse_tail, b.len);
+					if (j_sse_max)
+						patch_rel32(&b, j_sse_max, b.len);
+					for (int u = 0; u < 4; u++)
+						fixups[nfix++] = (fixup_t){j_sc_exit[u], (size_t)-4};
+				}
+#endif
+			}
 			size_t loop_top = b.len;
 			size_t j_max = 0;
 			if (max_r != (size_t)-1)
@@ -2400,6 +2893,16 @@ vlc_jit_prog_t *vlc_jit_compile(const vlc_bytecode_prog_t *prog)
 				patch_rel8(&b, j_nom, b.len);
 			}
 			patch_rel32(&b, j_eos, b.len);
+			if (j_sse_done)
+				patch_rel32(&b, j_sse_done, b.len);
+			for (size_t fi = 0; fi < nfix; fi++)
+			{
+				if (fixups[fi].target_pc == (size_t)-4)
+				{
+					patch_rel32(&b, fixups[fi].disp_off, b.len);
+					fixups[fi].target_pc = (size_t)-5;
+				}
+			}
 			if (max_r != (size_t)-1)
 			{
 				patch_rel32(&b, j_max, b.len);
@@ -2643,6 +3146,8 @@ vlc_jit_prog_t *vlc_jit_compile(const vlc_bytecode_prog_t *prog)
 		for (size_t i = 0; i < nfix; i++)
 		{
 			size_t t = fixups[i].target_pc;
+			if (t == (size_t)-5)
+				continue;
 			size_t dst = (t == (size_t)-1) ? bt_off : (t == (size_t)-2) ? ovf_off
 												  : (t == (size_t)-3)	? epilogue_off
 																		: pc_off[t];

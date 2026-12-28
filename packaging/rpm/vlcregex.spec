@@ -1,5 +1,5 @@
 Name:           vlcregex
-Version:        1.0.4
+Version:        1.0.5
 Release:        1%{?dist}
 Summary:        Fast UTF-8 regular expression engine with bytecode VM and x86_64 JIT
 
@@ -70,6 +70,9 @@ find %{buildroot} -name "*.la" -delete
 %{_libdir}/pkgconfig/vlcregex.pc
 
 %changelog
+* Mon Dec 28 2026 Vincenzo Lo Cicero <vincenzolocicero68@gmail.com> - 1.0.5-1
+- Add compile-time ISO-date SWAR+SSE2 fast-path
+- Inline SSE2 and SWAR range runs in x86_64 JIT
 * Mon Dec 14 2026 Vincenzo Lo Cicero <vincenzolocicero68@gmail.com> - 1.0.4-1
 - Optimize case-insensitive literals and fixed-offset ASCII patterns with SSE2
 - Integrate benchmark tools into Autotools build

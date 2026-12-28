@@ -2010,6 +2010,65 @@ vlc_bytecode_prog_t *vlc_regex_compile_ast_flags(AstArena *arena, const nodeType
 				prog->literal_suffix[k] = tmp[n - 1 - k];
 		}
 	}
+	if (prog->has_fixed_off && !prog->has_kappa && prog->capture_count == 0 && !prog->has_ci && prog->code_len <= 16)
+	{
+		const uint8_t *tabs[16];
+		uint8_t lits[16];
+		size_t seq_len = 0;
+		bool ok = true, has_m = false;
+		for (size_t i = 1; i < prog->code_len && ok; i++)
+		{
+			const vlc_insn_t *in = &prog->code[i];
+			if (in->op == VLC_OP_SAVE || in->op == VLC_OP_NOP)
+				continue;
+			if (in->op == VLC_OP_MATCH)
+			{
+				has_m = true;
+				break;
+			}
+			if (in->op == VLC_OP_CHAR && !(in->flags & 1) && seq_len < 16)
+			{
+				tabs[seq_len] = NULL;
+				lits[seq_len] = in->ch;
+				seq_len++;
+				continue;
+			}
+			if (in->op == VLC_OP_CLASS && !(in->flags & 1) && in->class_id < prog->classes_len && seq_len < 16)
+			{
+				const vlc_char_class_t *cc = &prog->classes[in->class_id];
+				if (!cc->negated && cc->nranges == 0 && cc->nuprops == 0)
+				{
+					tabs[seq_len] = cc->tab;
+					lits[seq_len] = 0;
+					seq_len++;
+					continue;
+				}
+			}
+			if (in->op == VLC_OP_CLASS_REPEAT && !(in->flags & 1) && in->class_id < prog->classes_len)
+			{
+				const vlc_char_class_t *cc = &prog->classes[in->class_id];
+				uint32_t lo = in->slot >> 16, hi = in->slot & 0xFFFFu;
+				if (lo == hi && seq_len + lo <= 16 && !cc->negated && cc->nranges == 0 && cc->nuprops == 0)
+				{
+					for (uint32_t k = 0; k < lo; k++)
+					{
+						tabs[seq_len] = cc->tab;
+						lits[seq_len] = 0;
+						seq_len++;
+					}
+					continue;
+				}
+			}
+			ok = false;
+		}
+		if (ok && has_m && seq_len == 10 && !tabs[4] && lits[4] == '-' && !tabs[7] && lits[7] == '-' &&
+			tabs[0] && tabs[0]['0'] == 1 && tabs[0]['9'] == 1 && tabs[0]['/'] == 0 && tabs[0][':'] == 0 &&
+			tabs[0] == tabs[1] && tabs[0] == tabs[2] && tabs[0] == tabs[3] &&
+			tabs[0] == tabs[5] && tabs[0] == tabs[6] && tabs[0] == tabs[8] && tabs[0] == tabs[9])
+		{
+			prog->is_iso_date = true;
+		}
+	}
 	auto_possessify(prog);
 	return prog->compile_error ? NULL : prog;
 }

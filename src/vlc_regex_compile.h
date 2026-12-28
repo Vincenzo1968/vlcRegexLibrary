@@ -145,6 +145,7 @@ extern "C"
 		uint8_t fixed_off_char;
 		uint8_t fixed_off_pos;
 		bool has_fixed_off;
+		bool is_iso_date;
 		uint8_t literal_suffix[32];
 		uint8_t literal_suffix_len;
 

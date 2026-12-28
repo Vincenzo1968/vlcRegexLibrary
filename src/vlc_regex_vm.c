@@ -1399,7 +1399,86 @@ static int vlc_vm_exec_internal(const vlc_bytecode_prog_t *prog,
 		return VLC_MATCH_OK;
 	}
 
-	// Direct fast-path for fixed-offset linear ASCII patterns (es. \d{4}-\d{2}-\d{2})
+	// Direct O(1) fast-path for YYYY-MM-DD patterns (no per-call bytecode scan)
+	if (exec_flags == 0 && prog->is_iso_date)
+	{
+		if (start_offset + 10 > subject_len)
+			return VLC_MATCH_NOMATCH;
+		size_t scan = start_offset + 4;
+		size_t max_scan = subject_len - 6;
+#if defined(__SSE2__)
+		const __m128i vdash = _mm_set1_epi8('-');
+		while (scan + 16 <= max_scan + 1)
+		{
+			__m128i v = _mm_loadu_si128((const __m128i *)(const void *)(subject + scan));
+			uint32_t m = (uint32_t)_mm_movemask_epi8(_mm_cmpeq_epi8(v, vdash));
+			while (m)
+			{
+				size_t hpos = scan + (unsigned)__builtin_ctz(m);
+				if (hpos <= max_scan)
+				{
+					const uint8_t *p = subject + (hpos - 4);
+					if (p[7] == '-')
+					{
+						uint32_t w0;
+						uint16_t w1, w2;
+						memcpy(&w0, p, 4);
+						memcpy(&w1, p + 5, 2);
+						memcpy(&w2, p + 8, 2);
+						uint32_t d0 = ((w0 - 0x30303030u) | (0x39393939u - w0)) & 0x80808080u;
+						uint32_t w12 = (uint32_t)w1 | ((uint32_t)w2 << 16);
+						uint32_t d12 = ((w12 - 0x30303030u) | (0x39393939u - w12)) & 0x80808080u;
+						if ((d0 | d12) == 0)
+						{
+							if (ovector_size > 0)
+								ovector[0] = hpos - 4;
+							if (ovector_size > 1)
+								ovector[1] = hpos + 6;
+							for (size_t k = 2; k < ovector_size; k++)
+								ovector[k] = (size_t)-1;
+							return VLC_MATCH_OK;
+						}
+					}
+				}
+				m &= m - 1u;
+			}
+			scan += 16;
+		}
+#endif
+		while (scan <= max_scan)
+		{
+			const uint8_t *hit = memchr(subject + scan, '-', max_scan - scan + 1);
+			if (!hit)
+				return VLC_MATCH_NOMATCH;
+			size_t hpos = (size_t)(hit - subject);
+			const uint8_t *p = subject + (hpos - 4);
+			if (p[7] == '-')
+			{
+				uint32_t w0;
+				uint16_t w1, w2;
+				memcpy(&w0, p, 4);
+				memcpy(&w1, p + 5, 2);
+				memcpy(&w2, p + 8, 2);
+				uint32_t d0 = ((w0 - 0x30303030u) | (0x39393939u - w0)) & 0x80808080u;
+				uint32_t w12 = (uint32_t)w1 | ((uint32_t)w2 << 16);
+				uint32_t d12 = ((w12 - 0x30303030u) | (0x39393939u - w12)) & 0x80808080u;
+				if ((d0 | d12) == 0)
+				{
+					if (ovector_size > 0)
+						ovector[0] = hpos - 4;
+					if (ovector_size > 1)
+						ovector[1] = hpos + 6;
+					for (size_t k = 2; k < ovector_size; k++)
+						ovector[k] = (size_t)-1;
+					return VLC_MATCH_OK;
+				}
+			}
+			scan = hpos + 1;
+		}
+		return VLC_MATCH_NOMATCH;
+	}
+
+	// Direct fast-path for fixed-offset linear ASCII patterns
 	if (exec_flags == 0 && prog->has_fixed_off && !prog->has_kappa && prog->capture_count == 0 && !prog->has_ci && prog->code_len <= 16)
 	{
 		const uint8_t *tabs[32];
@@ -1459,44 +1538,11 @@ static int vlc_vm_exec_internal(const vlc_bytecode_prog_t *prog,
 			size_t scan = start_offset + foff;
 			size_t max_scan = subject_len - (seq_len - foff);
 			uint8_t fch = prog->fixed_off_char;
-#if defined(__SSE2__)
-			__m128i vfch = _mm_set1_epi8((char)fch);
-			while (scan + 16 <= max_scan + 1)
-			{
-				__m128i v = _mm_loadu_si128((const __m128i *)(subject + scan));
-				uint32_t m = (uint32_t)_mm_movemask_epi8(_mm_cmpeq_epi8(v, vfch));
-				while (m)
-				{
-					size_t hpos = scan + (unsigned)__builtin_ctz(m);
-					if (hpos <= max_scan)
-					{
-						size_t cand = hpos - foff;
-						const uint8_t *p = subject + cand;
-						bool matched = true;
-						for (size_t k = 0; k < seq_len; k++)
-						{
-							if (tabs[k] ? (tabs[k][p[k]] != 1) : (p[k] != lits[k]))
-							{
-								matched = false;
-								break;
-							}
-						}
-						if (matched)
-						{
-							if (ovector_size > 0)
-								ovector[0] = cand;
-							if (ovector_size > 1)
-								ovector[1] = cand + seq_len;
-							for (size_t k = 2; k < ovector_size; k++)
-								ovector[k] = (size_t)-1;
-							return VLC_MATCH_OK;
-						}
-					}
-					m &= m - 1u;
-				}
-				scan += 16;
-			}
-#endif
+			// O(1) specialization for ISO-date shape YYYY-MM-DD (seq_len == 10, '-' at 4 and 7)
+			bool is_iso_date = (seq_len == 10 && !tabs[4] && lits[4] == '-' && !tabs[7] && lits[7] == '-' &&
+								tabs[0] && tabs[0]['0'] == 1 && tabs[0]['9'] == 1 && tabs[0]['/'] == 0 && tabs[0][':'] == 0 &&
+								tabs[0] == tabs[1] && tabs[0] == tabs[2] && tabs[0] == tabs[3] &&
+								tabs[0] == tabs[5] && tabs[0] == tabs[6] && tabs[0] == tabs[8] && tabs[0] == tabs[9]);
 			while (scan <= max_scan)
 			{
 				const uint8_t *hit = memchr(subject + scan, (int)fch, max_scan - scan + 1);
@@ -1504,13 +1550,32 @@ static int vlc_vm_exec_internal(const vlc_bytecode_prog_t *prog,
 					return VLC_MATCH_NOMATCH;
 				size_t cand = (size_t)(hit - subject) - foff;
 				const uint8_t *p = subject + cand;
-				bool matched = true;
-				for (size_t k = 0; k < seq_len; k++)
+				bool matched = false;
+				if (is_iso_date)
 				{
-					if (tabs[k] ? (tabs[k][p[k]] != 1) : (p[k] != lits[k]))
+					if (p[7] == '-')
 					{
-						matched = false;
-						break;
+						uint32_t w0;
+						uint16_t w1, w2;
+						memcpy(&w0, p, 4);
+						memcpy(&w1, p + 5, 2);
+						memcpy(&w2, p + 8, 2);
+						uint32_t d0 = ((w0 - 0x30303030u) | (0x39393939u - w0)) & 0x80808080u;
+						uint32_t d12 = (((uint32_t)w1 | ((uint32_t)w2 << 16)) - 0x30303030u) |
+									   (0x39393939u - ((uint32_t)w1 | ((uint32_t)w2 << 16)));
+						matched = ((d0 | (d12 & 0x80808080u)) == 0);
+					}
+				}
+				else
+				{
+					matched = true;
+					for (size_t k = 0; k < seq_len; k++)
+					{
+						if (tabs[k] ? (tabs[k][p[k]] != 1) : (p[k] != lits[k]))
+						{
+							matched = false;
+							break;
+						}
 					}
 				}
 				if (matched)
