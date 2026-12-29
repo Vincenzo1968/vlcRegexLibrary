@@ -1,0 +1,38 @@
+# Maintainer: Vincenzo Lo Cicero <vincenzolocicero68@gmail.com>
+pkgname=vlcregex
+pkgver=1.0.6
+pkgrel=1
+pkgdesc='Fast UTF-8 regular expression engine with bytecode VM and x86_64 JIT'
+arch=('x86_64')
+_gh='github.com'
+url="https://${_gh}/Vincenzo1968/vlcRegexLibrary"
+license=('GPL-3.0-or-later')
+depends=('glibc')
+makedepends=('autoconf' 'automake' 'bison' 'flex' 'gcc' 'libtool' 'make' 'pcre2' 'pkgconf')
+provides=('libvlcregex.so')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+prepare() {
+	cd "vlcRegexLibrary-$pkgver"
+	autoreconf -fi
+}
+
+build() {
+	cd "vlcRegexLibrary-$pkgver"
+	./configure --prefix=/usr --disable-static
+	make
+}
+
+check() {
+	cd "vlcRegexLibrary-$pkgver"
+	make check
+}
+
+package() {
+	cd "vlcRegexLibrary-$pkgver"
+	make DESTDIR="$pkgdir" install
+	find "$pkgdir" -name '*.la' -delete
+	install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+	install -Dm644 README.md docs/API.md -t "$pkgdir/usr/share/doc/$pkgname/"
+}
