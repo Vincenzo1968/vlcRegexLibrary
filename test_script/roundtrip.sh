@@ -2,9 +2,13 @@
 PREFIX="${PREFIX:-/usr/local}"
 RETOIT="${RETOIT:-$PREFIX/bin/retoit}"
 ITTORE="${ITTORE:-$PREFIX/bin/ittore}"
+RETOEN="${RETOEN:-$PREFIX/bin/retoen}"
+ENTORE="${ENTORE:-$PREFIX/bin/entore}"
 [ ! -x "$RETOIT" ] && RETOIT="$(command -v retoit || true)"
 [ ! -x "$ITTORE" ] && ITTORE="$(command -v ittore || true)"
-if [ ! -x "$RETOIT" ] || [ ! -x "$ITTORE" ]; then
+[ ! -x "$RETOEN" ] && RETOEN="$(command -v retoen || true)"
+[ ! -x "$ENTORE" ] && ENTORE="$(command -v entore || true)"
+if [ ! -x "$RETOIT" ] || [ ! -x "$ITTORE" ] || [ ! -x "$RETOEN" ] || [ ! -x "$ENTORE" ]; then
   echo "Error: installed binaries not found in $PREFIX/bin. Run 'sudo make install' first." >&2
   exit 1
 fi
@@ -170,6 +174,21 @@ for r in "${regexes[@]}"; do
   out=$("$ITTORE" "$tmpdir/clean.txt" 2>&1)
   controlla "$out" $?
 
+  if ! "$RETOEN" "$r" > "$tmpdir/full_en.txt" 2> "$tmpdir/err_en.txt"; then
+    echo "retoen ERROR:"; cat "$tmpdir/err_en.txt"; echo
+    errori=$((errori + 1)); continue
+  fi
+
+  echo "--- C) entore su output completo ---"
+  out=$("$ENTORE" "$tmpdir/full_en.txt" 2>&1)
+  controlla "$out" $?
+
+  grep -v '^#' "$tmpdir/full_en.txt" | sed '/^[[:space:]]*$/d' | sed 's|/\*[^*]*\*/||g' > "$tmpdir/clean_en.txt"
+
+  echo "--- D) entore su input pulito ---"
+  out=$("$ENTORE" "$tmpdir/clean_en.txt" 2>&1)
+  controlla "$out" $?
+
   echo
 done
 
@@ -177,6 +196,12 @@ echo "============================================================"
 echo 'TEST ITTORE: (a) seguito da gruppo 1 seguito da "0"'
 atteso_r='(a)\g{1}0'
 out=$(printf '(\n"a"\n)\nseguito da gruppo 1\nseguito da "0"\n' | "$ITTORE" /dev/stdin 2>&1)
+controlla "$out" $?
+
+echo "============================================================"
+echo 'TEST ENTORE: (a) followed by group 1 followed by "0"'
+atteso_r='(a)\g{1}0'
+out=$(printf '(\n"a"\n)\nfollowed by group 1\nfollowed by "0"\n' | "$ENTORE" /dev/stdin 2>&1)
 controlla "$out" $?
 
 echo "============================================================"

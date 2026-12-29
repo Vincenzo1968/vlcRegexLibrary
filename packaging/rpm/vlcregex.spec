@@ -1,5 +1,5 @@
 Name:           vlcregex
-Version:        1.0.5
+Version:        1.0.6
 Release:        1%{?dist}
 Summary:        Fast UTF-8 regular expression engine with bytecode VM and x86_64 JIT
 
@@ -59,6 +59,8 @@ find %{buildroot} -name "*.la" -delete
 %doc README.md docs/API.md
 %{_bindir}/retoit
 %{_bindir}/ittore
+%{_bindir}/retoen
+%{_bindir}/entore
 
 %files -n libvlcregex
 %license LICENSE
@@ -70,6 +72,9 @@ find %{buildroot} -name "*.la" -delete
 %{_libdir}/pkgconfig/vlcregex.pc
 
 %changelog
+* Tue Dec 29 2026 Vincenzo Lo Cicero <vincenzolocicero68@gmail.com> - 1.0.6-1
+- Add retoen and entore English CLI tools
+- Add Arch Linux PKGBUILD packaging support
 * Mon Dec 28 2026 Vincenzo Lo Cicero <vincenzolocicero68@gmail.com> - 1.0.5-1
 - Add compile-time ISO-date SWAR+SSE2 fast-path
 - Inline SSE2 and SWAR range runs in x86_64 JIT

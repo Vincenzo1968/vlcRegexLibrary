@@ -68,3 +68,11 @@ src/vlcregex.h
 *.bak
 *.tar.gz
 test_8mb.txt
+
+examples/retoen
+examples/entore/entore
+examples/entore/lexer.c
+examples/entore/lexer.h
+examples/entore/parser.c
+examples/entore/parser.h
+examples/entore/parser.output

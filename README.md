@@ -77,6 +77,8 @@ test_script/bench_jit                    # vlc-JIT vs PCRE2-JIT
 * `examples/` — Sample CLI applications built on top of `libvlcregex`:
   * `retoit` (*Regexp to Italian*): Translates regular expressions into human-readable Italian explanations.
   * `ittore` (*Italian to Regexp*): Reconstructs regular expressions from structured Italian descriptions.
+  * `retoen` (*Regexp to English*): Translates regular expressions into human-readable English explanations.
+  * `entore` (*English to Regexp*): Reconstructs regular expressions from structured English descriptions.
 * `tests/` — Unit tests and PCRE2 differential fuzzing suite verifying AST generation, bytecode VM execution, binary inputs, and memory safety.
 
 ## Prebuilt Packages
@@ -101,9 +103,19 @@ sudo dnf install ./libvlcregex-*.rpm ./libvlcregex-devel-*.rpm ./vlcregex-*.rpm
 
 RPM spec files are maintained under `packaging/rpm/`.
 
+### Arch Linux (`.pkg.tar.zst`)
+
+Prebuilt `.pkg.tar.zst` packages (`vlcregex`) are available on the [GitHub Releases](https://github.com) page:
+
+```bash
+sudo pacman -U ./vlcregex-*.pkg.tar.zst
+```
+
+Arch Linux `PKGBUILD` files are maintained under `packaging/arch/`.
+
 ### Windows (`x86_64`)
 
-A standalone precompiled archive (`vlcregex-*-win64.zip`) including `retoit.exe`, `ittore.exe`, `libvlcregex-2.dll`, headers, and runtime DLLs is available on the [GitHub Releases](https://github.com/Vincenzo1968/vlcRegexLibrary/releases/latest) page.
+A standalone precompiled archive (`vlcregex-*-win64.zip`) including `retoit.exe`, `ittore.exe`, `retoen.exe`, `entore.exe`, `libvlcregex-2.dll`, headers, and runtime DLLs is available on the [GitHub Releases](https://github.com/Vincenzo1968/vlcRegexLibrary/releases/latest) page.
 
 ## Building and Installing
 
@@ -121,7 +133,7 @@ sudo ldconfig
 This installs:
 * Shared and static libraries (`libvlcregex.so`, `libvlcregex.a`) into `/usr/local/lib`
 * Public headers into `/usr/local/include/vlcregex` and a `pkg-config` metadata file (`vlcregex.pc`) into `/usr/local/lib/pkgconfig`. Application code only needs `#include <vlcregex/vlcregex.h>`: it declares the whole API, grouped as high-level API, front-end (parser/compiler), VM and JIT.
-* Example binaries (`retoit`, `ittore`) into `/usr/local/bin`
+* Example binaries (`retoit`, `ittore`, `retoen`, `entore`) into `/usr/local/bin`
 
 ### Windows (MinGW-w64)
 

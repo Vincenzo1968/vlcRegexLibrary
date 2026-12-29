@@ -1,6 +1,6 @@
 #                                               -*- Autoconf -*-
 AC_PREREQ([2.69])
-AC_INIT([vlcRegexLibrary], [1.0.5], [vincenzolocicero68@gmail.com])
+AC_INIT([vlcRegexLibrary], [1.0.6], [vincenzolocicero68@gmail.com])
 
 m4_define([vlcregex_ver_major], [m4_bpatsubst(AC_PACKAGE_VERSION, [^\([0-9]+\)\..*], [\1])])
 m4_define([vlcregex_ver_minor], [m4_bpatsubst(AC_PACKAGE_VERSION, [^[0-9]+\.\([0-9]+\)\..*], [\1])])
@@ -46,7 +46,8 @@ AC_ARG_ENABLE([benchmarks],
   [enable_benchmarks=no])
 AM_CONDITIONAL([ENABLE_BENCHMARKS], [test "x$enable_benchmarks" = "xyes"])
 
-AC_CONFIG_FILES([Makefile vlcregex.pc src/Makefile src/vlcregex.h examples/Makefile examples/ittore/Makefile tests/Makefile test_script/Makefile])
+AC_CONFIG_FILES([Makefile vlcregex.pc src/Makefile src/vlcregex.h examples/Makefile examples/ittore/Makefile
+	examples/entore/Makefile tests/Makefile test_script/Makefile])
 AC_CONFIG_COMMANDS([vlcregex-include], [
     mkdir -p include/vlcregex
     for h in "$ac_abs_top_srcdir"/src/*.h; do

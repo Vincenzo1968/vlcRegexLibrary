@@ -82,3 +82,26 @@ jobs:
       - uses: softprops/action-gh-release@v3
         with:
           files: "vlcregex-*-win64.zip"
+
+  build-arch:
+    runs-on: ubuntu-24.04
+    container:
+      image: archlinux:latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Arch build dependencies
+        run: |
+          pacman -Syu --noconfirm --needed base-devel autoconf automake libtool flex bison pcre2 pkgconf git tar gzip
+      - name: Build .pkg.tar.zst package
+        run: |
+          useradd -m builder
+          mkdir -p /tmp/arch-build
+          VER=$(grep -E "^pkgver=" packaging/arch/PKGBUILD | cut -d= -f2)
+          tar --exclude=.git --exclude=.github --transform="s,^\.,vlcRegexLibrary-${VER}," -czf "/tmp/arch-build/vlcregex-${VER}.tar.gz" .
+          cp packaging/arch/PKGBUILD /tmp/arch-build/
+          chown -R builder:builder /tmp/arch-build
+          su builder -c "cd /tmp/arch-build && makepkg -f --noconfirm"
+          cp /tmp/arch-build/*.pkg.tar.zst .
+      - uses: softprops/action-gh-release@v3
+        with:
+          files: "*.pkg.tar.zst"

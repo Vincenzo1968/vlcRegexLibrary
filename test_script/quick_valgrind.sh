@@ -4,6 +4,8 @@ set -u
 PREFIX="${PREFIX:-/usr/local}"
 RETOIT="${RETOIT:-$PREFIX/bin/retoit}"
 ITTORE="${ITTORE:-$PREFIX/bin/ittore}"
+RETOEN="${RETOEN:-$PREFIX/bin/retoen}"
+ENTORE="${ENTORE:-$PREFIX/bin/entore}"
 INCDIR="$PREFIX/include"
 LIBDIR="$PREFIX/lib"
 [ -d "$PREFIX/lib64" ] && [ ! -e "$LIBDIR/libvlcregex.so" ] && LIBDIR="$PREFIX/lib64"
@@ -135,6 +137,12 @@ if run_vg "retoit: $r_ok" 1 "$RETOIT" "$r_ok"; then
   run_vg "ittore (completo): $r_ok" 1 "$ITTORE" "$tmpdir/full.txt" || true
   grep -v '^#' "$tmpdir/full.txt" | sed '/^[[:space:]]*$/d' | sed 's|/\*[^*]*\*/||g' > "$tmpdir/clean.txt"
   run_vg "ittore (pulito): $r_ok" 1 "$ITTORE" "$tmpdir/clean.txt" || true
+fi
+if run_vg "retoen: $r_ok" 1 "$RETOEN" "$r_ok"; then
+  cp "$tmpdir/out.txt" "$tmpdir/full_en.txt"
+  run_vg "entore (completo): $r_ok" 1 "$ENTORE" "$tmpdir/full_en.txt" || true
+  grep -v '^#' "$tmpdir/full_en.txt" | sed '/^[[:space:]]*$/d' | sed 's|/\*[^*]*\*/||g' > "$tmpdir/clean_en.txt"
+  run_vg "entore (pulito): $r_ok" 1 "$ENTORE" "$tmpdir/clean_en.txt" || true
 fi
 
 echo

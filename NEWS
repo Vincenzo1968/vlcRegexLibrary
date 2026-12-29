@@ -1,3 +1,7 @@
+Version 1.0.6 (2026-12-29)
+- Add English CLI tools retoen (Regexp to English) and entore (English to Regexp) with full roundtrip support.
+- Add Arch Linux packaging (PKGBUILD and GitHub Actions .pkg.tar.zst release build).
+
 Version 1.0.5 (2026-12-28)
 - Add compile-time ISO-date SWAR+SSE2 fast-path and inline JIT SSE2 range runs (vlc-JIT now beats PCRE2-JIT on all 9 benchmark patterns).
 
